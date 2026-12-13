@@ -33,3 +33,50 @@ jobs:
 
       - name: Run release checks
         run: bash scripts/ci-checks.sh
+
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4-alpine
+        env:
+          POSTGRES_USER: tt_ci
+          POSTGRES_PASSWORD: tt_ci
+          POSTGRES_DB: tt_ci
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tt_ci -d tt_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://tt_ci:tt_ci@localhost:5432/tt_ci
+      REDIS_URL: redis://localhost:6379
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install backend dependencies
+        run: npm ci --prefix shuttle-tracking-backend
+
+      - name: Run lifecycle integration suites
+        run: bash scripts/ci-lifecycle.sh
