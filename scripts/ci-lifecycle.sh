@@ -35,3 +35,6 @@ bounded 300 node tests/test_t15_tracking_lifecycle.js
 
 echo "== T16 vehicle state pins =="
 bounded 300 node tests/test_t16_vehicle_state_pins.js
+
+echo "== T44 vehicle state gap pins =="
+bounded 300 node tests/test_t44_vehicle_state_gap_pins.js

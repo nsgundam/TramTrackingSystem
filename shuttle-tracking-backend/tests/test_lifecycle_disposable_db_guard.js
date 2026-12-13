@@ -8,6 +8,7 @@ const SUITES = [
   'tests/test_t5_operations.js',
   'tests/test_t15_tracking_lifecycle.js',
   'tests/test_t16_vehicle_state_pins.js',
+  'tests/test_t44_vehicle_state_gap_pins.js',
 ];
 const USER = 'guardfixtureuser';
 const PASSWORD = 'guardfixturesecret';
