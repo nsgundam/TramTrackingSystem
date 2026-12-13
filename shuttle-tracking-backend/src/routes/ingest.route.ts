@@ -24,11 +24,11 @@ import {
   senderKey,
 } from '../middleware/rate-limit.js';
 import type { ObservationInput } from '../middleware/validation.js';
+import type { TrackingSourceType } from '../types/tracking-source.js';
 import {
   emitOperationalSignal,
   getRequestId,
   type OperationalRoute,
-  type OperationalSourceType,
   type OperationalTransport,
 } from '../services/operational-signals.js';
 
@@ -81,7 +81,7 @@ const ingestionSignal = (
       sourceId: res.locals.ingestionSourceId,
       vehicleId: res.locals.ingestionVehicleId,
       tripId: res.locals.ingestionTripId,
-      sourceType: res.locals.ingestionSourceType as OperationalSourceType | undefined,
+      sourceType: res.locals.ingestionSourceType as TrackingSourceType | undefined,
       reasonCode,
       responseStatus: statusCode,
       canonicalEmitted: res.locals.canonicalEmitted,
