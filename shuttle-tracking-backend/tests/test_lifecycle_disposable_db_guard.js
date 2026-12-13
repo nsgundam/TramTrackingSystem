@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import pg from 'pg';
 import { fileURLToPath } from 'node:url';
 
 const backendRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -107,6 +108,66 @@ for (const [name, options] of refusedCases) {
     `guard must refuse: ${name}`,
   );
 }
+
+const { parseRuntimeConfig } = await import('../dist/config/runtime.js');
+
+const LOOPBACK_ORACLE_V4 = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
+const isLoopbackOracle = (host) => host === 'localhost'
+  || host === '::1'
+  || host === '[::1]'
+  || (LOOPBACK_ORACLE_V4.test(host) && host.split('.').every((octet) => Number(octet) <= 255));
+
+function runtimeOracleAccepts(env) {
+  try {
+    const { host, database } = new pg.Client({ connectionString: parseRuntimeConfig(env).databaseUrl });
+    return typeof host === 'string'
+      && isLoopbackOracle(host)
+      && Boolean(database)
+      && env.LIFECYCLE_DISPOSABLE_DATABASE === database;
+  } catch {
+    return false;
+  }
+}
+
+const base = `postgres://${USER}:${PASSWORD}@localhost:5432/tt_ci`;
+const differentialCases = [
+  ['plain localhost', base, 'tt_ci'],
+  ['trailing space, consent without space', `${base} `, 'tt_ci'],
+  ['trailing space, consent with space', `${base} `, 'tt_ci '],
+  ['leading space', ` ${base}`, 'tt_ci'],
+  ['trailing newline', `${base}\n`, 'tt_ci'],
+  ['trailing tab', `${base}\t`, 'tt_ci'],
+  ['host query override', `${base}?host=postgres.example.invalid`, 'tt_ci'],
+  ['percent-encoded database name', `postgres://${USER}:${PASSWORD}@localhost:5432/qa%2Ftrips`, 'qa/trips'],
+  ['bracketed IPv6 loopback', `postgres://${USER}:${PASSWORD}@[::1]:5432/tt_ci`, 'tt_ci'],
+  ['loopback 127.255.0.3', `postgres://${USER}:${PASSWORD}@127.255.0.3:5432/tt_ci`, 'tt_ci'],
+  ['remote host with matching consent', `postgres://${USER}:${PASSWORD}@prod-db.example.invalid:5432/tt_ci`, 'tt_ci'],
+];
+
+for (const [name, databaseUrl, consent] of differentialCases) {
+  const env = { DATABASE_URL: databaseUrl, LIFECYCLE_DISPOSABLE_DATABASE: consent, NODE_ENV: 'test' };
+  let guardAccepts = true;
+  try {
+    assertDisposableDatabase(env);
+  } catch {
+    guardAccepts = false;
+  }
+  assert.equal(
+    guardAccepts,
+    runtimeOracleAccepts(env),
+    `guard must agree with runtime parseRuntimeConfig + pg on: ${name}`,
+  );
+}
+
+assert.throws(
+  () => assertDisposableDatabase({
+    DATABASE_URL: '   ',
+    LIFECYCLE_DISPOSABLE_DATABASE: 'tt_ci',
+    NODE_ENV: 'test',
+  }),
+  (error) => error instanceof Error && error.message.includes(MARKER),
+  'guard must refuse a blank DATABASE_URL even though runtime falls back to its development default',
+);
 
 assert.throws(
   () => assertDisposableDatabase({ LIFECYCLE_DISPOSABLE_DATABASE: 'tt_ci' }),

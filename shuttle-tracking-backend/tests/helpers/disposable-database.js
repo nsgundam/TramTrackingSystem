@@ -19,7 +19,7 @@ function refuse(reason) {
 }
 
 export function assertDisposableDatabase(env = process.env) {
-  const connectionString = env.DATABASE_URL;
+  const connectionString = env.DATABASE_URL?.trim();
   if (!connectionString) throw refuse('DATABASE_URL is missing');
 
   let host;
