@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import 'dotenv/config';
+import { assertDisposableDatabase } from './helpers/disposable-database.js';
+
+assertDisposableDatabase();
 
 if (!process.env.DATABASE_URL || !process.env.REDIS_URL) {
   throw new Error('Set DATABASE_URL and REDIS_URL before running the T5 operations integration test');
