@@ -7,7 +7,14 @@ import {
 } from '../middleware/boundary-errors.js';
 import type { TripStartInput } from '../middleware/validation.js';
 import { endOperationalTrip, recordTripActivity, startOperationalTrip } from '../services/operations.service.js';
-import { publishVehicleStateTransition } from '../services/canonical-state.service.js';
+import { publishVehicleStateTransition, refreshCanonicalState } from '../services/canonical-state.service.js';
+
+const refreshOrMarkUnknown = (vehicleId: string) =>
+    refreshCanonicalState(vehicleId).catch(() => publishVehicleStateTransition({
+        vehicleId,
+        serviceState: 'unknown',
+        reasonCode: 'DEPENDENCY_UNAVAILABLE',
+    }));
 
 export const startTrip = async (req: Request, res: Response) => {
     try {
@@ -48,11 +55,7 @@ export const heartbeatTrip = async (req: Request, res: Response) => {
             await Promise.allSettled([
                 redisClient.del(`trip:last_saved:${req.params.id as string}`),
                 redisClient.del(`trip:last_saved:vehicle:${sender.vehicleId}`),
-                publishVehicleStateTransition({
-                    vehicleId: sender.vehicleId,
-                    serviceState: 'no_service',
-                    reasonCode: 'NO_ACTIVE_TRIP',
-                }),
+                refreshOrMarkUnknown(sender.vehicleId),
             ]);
             throw new BoundaryError(409, 'CONFLICT', 'Trip exceeded the inactivity timeout');
         }
@@ -80,11 +83,7 @@ export const endTrip = async (req: Request, res: Response) => {
         await Promise.allSettled([
             redisClient.del(`trip:last_saved:${id}`),
             redisClient.del(`trip:last_saved:vehicle:${sender.vehicleId}`),
-            publishVehicleStateTransition({
-                vehicleId: sender.vehicleId,
-                serviceState: 'no_service',
-                reasonCode: 'NO_ACTIVE_TRIP',
-            }),
+            result.idempotent ? refreshCanonicalState(sender.vehicleId) : refreshOrMarkUnknown(sender.vehicleId),
         ]);
 
         res.json({
