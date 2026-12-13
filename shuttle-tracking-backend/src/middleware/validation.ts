@@ -1,13 +1,12 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { BoundaryError, invalidRequest } from './boundary-errors.js';
+import { TRACKING_SOURCE_TYPES, type TrackingSourceType } from '../types/tracking-source.js';
 
 const ID_MAX_LENGTH = 50;
 const SECRET_MAX_LENGTH = 256;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const STRICT_NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
-export type TrackingSourceType = 'mobile' | 'lorawan' | 'esp32' | 'simulator';
-export const TRACKING_SOURCE_TYPES = ['mobile', 'lorawan', 'esp32', 'simulator'] as const satisfies readonly TrackingSourceType[];
 export type TrackingSourceStatus = 'provisioning' | 'active' | 'inactive' | 'retired';
 
 export interface AdminLoginInput {
@@ -393,7 +392,7 @@ export const parseDeviceCreate = (value: unknown): DeviceCreateInput => {
   return {
     id: stringField(input.id, 'id'),
     name: stringField(input.name, 'name', { max: 255 }),
-    type: enumField(input.type, 'type', ['mobile', 'lorawan', 'esp32', 'simulator'] as const),
+    type: enumField(input.type, 'type', TRACKING_SOURCE_TYPES),
     vehicleId,
     priority: input.priority === undefined ? 1 : integerField(input.priority, 'priority', { min: 1, max: 100 }),
     status: input.status === undefined
@@ -408,7 +407,7 @@ export const parseDeviceUpdate = (value: unknown): DeviceUpdateInput => {
   const output: DeviceUpdateInput = {};
 
   if (Object.hasOwn(input, 'name')) output.name = stringField(input.name, 'name', { max: 255 });
-  if (Object.hasOwn(input, 'type')) output.type = enumField(input.type, 'type', ['mobile', 'lorawan', 'esp32', 'simulator'] as const);
+  if (Object.hasOwn(input, 'type')) output.type = enumField(input.type, 'type', TRACKING_SOURCE_TYPES);
   if (Object.hasOwn(input, 'vehicleId')) output.vehicleId = nullableStringField(input.vehicleId, 'vehicleId');
   if (Object.hasOwn(input, 'priority')) output.priority = integerField(input.priority, 'priority', { min: 1, max: 100 });
   if (Object.hasOwn(input, 'status')) output.status = enumField(input.status, 'status', ['provisioning', 'active', 'inactive', 'retired'] as const);

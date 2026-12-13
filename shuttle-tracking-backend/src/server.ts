@@ -27,6 +27,7 @@ import {
   SenderAuthDependencyError,
 } from "./middleware/auth.js";
 import type { SenderContext } from "./middleware/auth.js";
+import type { TrackingSourceType } from "./types/tracking-source.js";
 
 import {
   processObservation,
@@ -223,7 +224,7 @@ io.on("connection", (socket) => {
     reasonCode: string;
     sourceId?: string;
     vehicleId?: string;
-    sourceType?: 'mobile' | 'lorawan' | 'esp32' | 'simulator';
+    sourceType?: TrackingSourceType;
     canonicalEmitted?: boolean;
   }) => emitOperationalSignal({
     event: 'ingestion.outcome',

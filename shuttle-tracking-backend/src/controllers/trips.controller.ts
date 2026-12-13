@@ -14,6 +14,7 @@ const refreshOrMarkUnknown = (vehicleId: string) =>
         vehicleId,
         serviceState: 'unknown',
         reasonCode: 'DEPENDENCY_UNAVAILABLE',
+        lastKnown: 'none',
     }));
 
 export const startTrip = async (req: Request, res: Response) => {

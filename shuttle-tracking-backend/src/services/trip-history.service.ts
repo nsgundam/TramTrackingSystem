@@ -1,12 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
 import { notFound } from '../middleware/boundary-errors.js';
-import {
-  TRACKING_SOURCE_TYPES,
-  type BoundedPaginationInput,
-  type TrackingSourceType,
-  type TripHistoryListInput,
-} from '../middleware/validation.js';
+import type { BoundedPaginationInput, TripHistoryListInput } from '../middleware/validation.js';
+import { TRACKING_SOURCE_TYPES, type TrackingSourceType } from '../types/tracking-source.js';
 
 export const TRIP_HISTORY_TRACK_SEMANTICS = 'sampled_canonical' as const;
 export const TRIP_HISTORY_COMPLETENESS = 'sampled_not_ground_truth' as const;

@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../config/prisma.js';
 import { redisClient } from '../config/redis.js';
+import { asTrackingSourceType, type TrackingSourceType } from '../types/tracking-source.js';
 import {
   resolveCanonicalRouteAuthority,
   type CanonicalRouteAuthority,
 } from './operations.service.js';
+import type { CachedObservation, SourceHealth } from './tracking.service.js';
 
 export const CANONICAL_SCHEMA_VERSION = 1 as const;
 export const CANONICAL_EVENT_TYPE = 'canonical_vehicle_state' as const;
-export const CANONICAL_SOURCE_FRESHNESS_WINDOW_MS = 30_000;
+export const SOURCE_FRESHNESS_WINDOW_MS = 30_000;
 
 export const CANONICAL_REASON_CODES = [
   'CANONICAL_SELECTED',
@@ -24,7 +26,6 @@ export const CANONICAL_REASON_CODES = [
 
 export type CanonicalReasonCode = typeof CANONICAL_REASON_CODES[number];
 export type CanonicalServiceState = 'live' | 'stale' | 'no_service' | 'unknown';
-export type CanonicalSourceType = 'mobile' | 'esp32' | 'lorawan' | 'simulator';
 export type CanonicalFreshnessBucket = 'fresh' | 'stale' | 'none';
 
 export interface CanonicalLocation {
@@ -60,7 +61,7 @@ export interface CanonicalVehicleStateV1 {
     thresholdMs: number;
     bucket: CanonicalFreshnessBucket;
   };
-  sourceType: CanonicalSourceType | null;
+  sourceType: TrackingSourceType | null;
   sourceId?: string | null;
 }
 
@@ -69,7 +70,7 @@ export type CanonicalVehicleStatePublic = Omit<CanonicalVehicleStateV1, 'sourceI
 export interface CanonicalLocationInput extends CanonicalLocation {
   vehicleId: string;
   sourceId: string;
-  sourceType: CanonicalSourceType;
+  sourceType: TrackingSourceType;
   recordedAt: Date;
   tripId?: string | null;
   selection: 'canonical' | 'fallback';
@@ -79,9 +80,9 @@ export interface CanonicalStateTransitionInput {
   vehicleId: string;
   serviceState: Exclude<CanonicalServiceState, 'live'> | 'live';
   reasonCode: CanonicalReasonCode;
-  sourceType?: CanonicalSourceType | null;
+  sourceType?: TrackingSourceType | null;
   sourceId?: string | null;
-  location?: CanonicalLocation | null;
+  lastKnown: 'carry' | 'none';
   receivedAt?: Date;
 }
 
@@ -142,13 +143,6 @@ export const compareCanonicalStateVersion = (
 
 const stateKey = (vehicleId: string): string => `${CANONICAL_STATE_PREFIX}${vehicleId}`;
 const versionKey = (vehicleId: string): string => `${CANONICAL_VERSION_PREFIX}${vehicleId}`;
-
-const asSourceType = (value: unknown): CanonicalSourceType | null => {
-  if (value === 'mobile' || value === 'esp32' || value === 'lorawan' || value === 'simulator') {
-    return value;
-  }
-  return null;
-};
 
 const parseState = (value: string | null): CanonicalVehicleStateV1 | null => {
   if (!value) return null;
@@ -234,7 +228,7 @@ const freshnessFor = (
   if (!receivedAt || serviceState !== 'live') {
     return {
       ageMs: receivedAt ? ageFor(receivedAt, now) : null,
-      thresholdMs: CANONICAL_SOURCE_FRESHNESS_WINDOW_MS,
+      thresholdMs: SOURCE_FRESHNESS_WINDOW_MS,
       bucket: serviceState === 'unknown' || serviceState === 'no_service' ? 'none' : 'stale',
     };
   }
@@ -242,8 +236,8 @@ const freshnessFor = (
   const ageMs = ageFor(receivedAt, now);
   return {
     ageMs,
-    thresholdMs: CANONICAL_SOURCE_FRESHNESS_WINDOW_MS,
-    bucket: ageMs <= CANONICAL_SOURCE_FRESHNESS_WINDOW_MS ? 'fresh' : 'stale',
+    thresholdMs: SOURCE_FRESHNESS_WINDOW_MS,
+    bucket: ageMs <= SOURCE_FRESHNESS_WINDOW_MS ? 'fresh' : 'stale',
   };
 };
 
@@ -322,8 +316,8 @@ const makeTransitionState = async (
 
   const serviceState = input.serviceState;
   const receivedAt = input.receivedAt ?? selectedAt;
-  const lastKnownLocation = serviceState === 'stale'
-    ? input.location ?? current?.liveLocation ?? current?.lastKnownLocation ?? null
+  const lastKnownLocation = input.lastKnown === 'carry' && serviceState === 'stale'
+    ? current?.liveLocation ?? current?.lastKnownLocation ?? null
     : null;
 
   return {
@@ -366,7 +360,7 @@ export const publishCanonicalState = async (
       reasonCode: 'DEPENDENCY_UNAVAILABLE',
       sourceType: input.sourceType,
       sourceId: input.sourceId,
-      location: null,
+      lastKnown: 'none',
       receivedAt: input.recordedAt,
     }, current);
   }
@@ -390,31 +384,297 @@ export const publishVehicleStateTransition = async (
   return published;
 };
 
-type SourceRecord = {
-  id: string;
-  type: string;
-  priority: number;
-  assignmentId: string;
+export const publishTransition = (
+  vehicleId: string,
+  decision: TransitionDecision,
+): Promise<CanonicalVehicleStateV1> =>
+  publishVehicleStateTransition({
+    vehicleId,
+    serviceState: decision.serviceState,
+    reasonCode: decision.reasonCode,
+    lastKnown: decision.lastKnown,
+    ...(decision.source ? { sourceId: decision.source.id, sourceType: decision.source.type } : {}),
+  });
+
+export interface RankedSource { id: string; type: string; assignmentId: string }
+export interface SnapshotFields { assignmentId?: string | null; timestamp: number }
+export type SnapshotRead<O> = { observation: O | null } | null;
+
+export interface SourceSelection<O> {
+  selected: { id: string; type: string; rank: number; observation: O } | null;
+  sawSnapshot: boolean;
+}
+
+export const selectFreshSource = async <O extends SnapshotFields>(
+  ordered: RankedSource[],
+  read: (id: string) => Promise<SnapshotRead<O>>,
+  now: number,
+  stopAtFirst: boolean,
+): Promise<SourceSelection<O>> => {
+  let selected: SourceSelection<O>['selected'] = null;
+  let sawSnapshot = false;
+
+  for (const [rank, source] of ordered.entries()) {
+    const snapshot = await read(source.id);
+    if (!snapshot) continue;
+    sawSnapshot = true;
+    const { observation } = snapshot;
+    let eligible = false;
+    try {
+      eligible = !selected && observation !== null
+        && observation.assignmentId === source.assignmentId
+        && now - observation.timestamp <= SOURCE_FRESHNESS_WINDOW_MS;
+    } catch {
+      // A throwing snapshot counts as present and not eligible; the scan continues.
+    }
+    if (eligible && observation !== null) {
+      selected = { id: source.id, type: source.type, rank, observation };
+      if (stopAtFirst) break;
+    }
+  }
+
+  return { selected, sawSnapshot };
 };
 
-type SourceCandidate = SourceRecord & {
-  rank: number;
-  observation: {
-    lat: number;
-    lng: number;
-    speed: number | null;
-    bearing: number | null;
-    accuracy: number | null;
-    station: string | null;
-    timestamp: number;
-    assignmentId?: string | null;
-    sourceType: string;
+export interface RefreshObservation {
+  lat: number;
+  lng: number;
+  speed: number | null;
+  bearing: number | null;
+  accuracy: number | null;
+  station: string | null;
+  timestamp: number;
+  assignmentId?: string | null;
+  sourceType: string;
+}
+
+type TopSource = { id: string; type: string };
+type IngestScanned = {
+  trigger: 'ingest';
+  stage: 'scanned';
+  sourceCount: number;
+  top: TopSource;
+  selection: SourceSelection<CachedObservation>;
+  current: CanonicalVehicleStateV1 | null;
+  triggeringSourceId?: string;
+};
+type RefreshScanned = {
+  trigger: 'refresh';
+  stage: 'scanned';
+  sourceCount: number;
+  selection: SourceSelection<RefreshObservation>;
+};
+
+export type IngestInputs =
+  | { trigger: 'ingest'; stage: 'no_trip' }
+  | { trigger: 'ingest'; stage: 'no_source' }
+  | IngestScanned;
+export type RefreshInputs =
+  | { trigger: 'refresh'; stage: 'no_trip' }
+  | { trigger: 'refresh'; stage: 'no_source' }
+  | RefreshScanned;
+export type SweepInputs = {
+  trigger: 'sweep';
+  hasActiveTrip: boolean;
+  healths: Array<SourceHealth | undefined>;
+  previousStale: boolean | undefined;
+};
+export type VehicleStateInputs = IngestInputs | RefreshInputs | SweepInputs;
+
+export type VehicleSignal = {
+  level: 'info' | 'warn';
+  outcome: 'stale' | 'recovered';
+  reasonCode: 'NO_ACTIVE_SOURCE' | 'ALL_SOURCES_STALE' | 'SOURCE_OFFLINE' | 'SOURCE_RECOVERED';
+  activeSourceCount?: number;
+  staleSourceCount?: number;
+};
+
+type DecisionExtras = { signal: VehicleSignal | null; nextStale?: boolean };
+
+export type LiveDecision<T extends string = string> = DecisionExtras & {
+  kind: 'live';
+  selection: 'canonical' | 'fallback';
+  sourceId: string;
+  sourceType: T;
+  location: CanonicalLocation;
+  recordedAt: Date;
+};
+export type TransitionDecision = DecisionExtras & {
+  kind: 'transition';
+  serviceState: Exclude<CanonicalServiceState, 'live'>;
+  reasonCode: CanonicalReasonCode;
+  source?: { id: string; type: TrackingSourceType | null };
+  lastKnown: 'carry' | 'none';
+};
+export type KeepCurrentDecision = DecisionExtras & { kind: 'keep_current'; current: CanonicalVehicleStateV1 };
+export type NoneDecision = DecisionExtras & { kind: 'none' };
+export type RefreshDecision = DecisionExtras & { kind: 'refresh' };
+export type VehicleStateDecision =
+  | LiveDecision
+  | TransitionDecision
+  | KeepCurrentDecision
+  | NoneDecision
+  | RefreshDecision;
+
+const transitionTo = (
+  serviceState: TransitionDecision['serviceState'],
+  reasonCode: CanonicalReasonCode,
+  lastKnown: TransitionDecision['lastKnown'],
+  extras: Partial<DecisionExtras & Pick<TransitionDecision, 'source'>> = {},
+): TransitionDecision => ({
+  kind: 'transition',
+  serviceState,
+  reasonCode,
+  lastKnown,
+  signal: null,
+  ...extras,
+});
+
+const decideSweep = (inputs: SweepInputs): TransitionDecision | NoneDecision | RefreshDecision => {
+  const { healths, previousStale } = inputs;
+  if (!inputs.hasActiveTrip) {
+    return transitionTo('no_service', 'NO_ACTIVE_TRIP', 'none', {
+      ...(healths.length > 0 ? { nextStale: false } : {}),
+    });
+  }
+  if (healths.length === 0) return transitionTo('no_service', 'NO_ACTIVE_SOURCE', 'none');
+
+  const count = healths.length;
+  const allStale = healths.every((health) => health !== 'online');
+  const allOffline = healths.every((health) => health === 'offline');
+  if (allStale && previousStale !== true) {
+    const reasonCode = allOffline ? 'SOURCE_OFFLINE' : 'ALL_SOURCES_STALE';
+    return transitionTo(allOffline ? 'no_service' : 'stale', reasonCode, allOffline ? 'none' : 'carry', {
+      signal: { level: 'warn', outcome: 'stale', reasonCode, activeSourceCount: count, staleSourceCount: count },
+      nextStale: true,
+    });
+  }
+  if (!allStale && previousStale === true) {
+    return {
+      kind: 'refresh',
+      signal: { level: 'info', outcome: 'recovered', reasonCode: 'SOURCE_RECOVERED', activeSourceCount: count },
+      nextStale: false,
+    };
+  }
+  return { kind: 'none', signal: null, nextStale: allStale };
+};
+
+const decideIngest = (
+  inputs: IngestInputs,
+): LiveDecision | TransitionDecision | KeepCurrentDecision => {
+  if (inputs.stage === 'no_trip') return transitionTo('no_service', 'NO_ACTIVE_TRIP', 'none');
+  if (inputs.stage === 'no_source') {
+    return transitionTo('no_service', 'NO_ACTIVE_SOURCE', 'none', {
+      signal: { level: 'warn', outcome: 'stale', reasonCode: 'NO_ACTIVE_SOURCE' },
+    });
+  }
+
+  const { selected } = inputs.selection;
+  const { top } = inputs;
+  if (!selected) {
+    return transitionTo('stale', 'ALL_SOURCES_STALE', 'carry', {
+      source: { id: top.id, type: asTrackingSourceType(top.type) },
+      signal: {
+        level: 'warn',
+        outcome: 'stale',
+        reasonCode: 'ALL_SOURCES_STALE',
+        activeSourceCount: inputs.sourceCount,
+        staleSourceCount: inputs.sourceCount,
+      },
+    });
+  }
+
+  const { triggeringSourceId, current } = inputs;
+  if (
+    triggeringSourceId !== undefined
+    && triggeringSourceId !== selected.id
+    && current?.serviceState === 'live'
+    && current.sourceId === selected.id
+  ) {
+    return { kind: 'keep_current', current, signal: null };
+  }
+
+  const { observation } = selected;
+  const enRoute = observation.speed !== null && observation.speed >= 2 && observation.station !== 'En Route';
+  return {
+    kind: 'live',
+    selection: selected.rank === 0 ? 'canonical' : 'fallback',
+    sourceId: selected.id,
+    sourceType: observation.sourceType,
+    location: {
+      lat: observation.lat,
+      lng: observation.lng,
+      speed: observation.speed,
+      heading: observation.bearing,
+      accuracy: observation.accuracy,
+      station: enRoute ? 'En Route' : observation.station,
+    },
+    recordedAt: new Date(observation.timestamp),
+    signal: null,
   };
 };
 
-const readSourceCandidate = async (
+const decideRefresh = (
+  inputs: RefreshInputs,
+): LiveDecision<TrackingSourceType> | TransitionDecision => {
+  if (inputs.stage === 'no_trip') return transitionTo('no_service', 'NO_ACTIVE_TRIP', 'none');
+  if (inputs.stage === 'no_source') return transitionTo('no_service', 'NO_ACTIVE_SOURCE', 'none');
+
+  const { selected, sawSnapshot } = inputs.selection;
+  if (!selected) {
+    return sawSnapshot
+      ? transitionTo('stale', 'ALL_SOURCES_STALE', 'carry')
+      : transitionTo('no_service', 'SOURCE_OFFLINE', 'none');
+  }
+
+  const { observation } = selected;
+  const sourceType = asTrackingSourceType(observation.sourceType) ?? asTrackingSourceType(selected.type);
+  if (!sourceType) return transitionTo('unknown', 'DEPENDENCY_UNAVAILABLE', 'none');
+  return {
+    kind: 'live',
+    selection: selected.rank === 0 ? 'canonical' : 'fallback',
+    sourceId: selected.id,
+    sourceType,
+    location: {
+      lat: observation.lat,
+      lng: observation.lng,
+      speed: observation.speed,
+      heading: observation.bearing,
+      accuracy: observation.accuracy,
+      station: observation.station,
+    },
+    recordedAt: new Date(observation.timestamp),
+    signal: null,
+  };
+};
+
+export function decideVehicleState(inputs: { trigger: 'ingest' | 'refresh'; stage: 'no_trip' | 'no_source' }): TransitionDecision;
+export function decideVehicleState(inputs: IngestInputs): LiveDecision | TransitionDecision | KeepCurrentDecision;
+export function decideVehicleState(inputs: RefreshInputs): LiveDecision<TrackingSourceType> | TransitionDecision;
+export function decideVehicleState(inputs: SweepInputs): TransitionDecision | NoneDecision | RefreshDecision;
+export function decideVehicleState(inputs: VehicleStateInputs): VehicleStateDecision {
+  if (inputs.trigger === 'sweep') return decideSweep(inputs);
+  return inputs.trigger === 'ingest' ? decideIngest(inputs) : decideRefresh(inputs);
+}
+
+const readRefreshSnapshot = async (id: string): Promise<SnapshotRead<RefreshObservation>> => {
+  const raw = await redisClient.get(`source:last_location:${id}`);
+  if (!raw) return null;
+  try {
+    return { observation: JSON.parse(raw) as RefreshObservation | null };
+  } catch {
+    return { observation: null };
+  }
+};
+
+export const refreshCanonicalState = async (
   vehicleId: string,
-): Promise<{ selected: SourceCandidate | null; hasSnapshot: boolean; sourceCount: number }> => {
+): Promise<CanonicalVehicleStateV1> => {
+  const route = await routeOrUnknown(vehicleId);
+  if (!route.tripId) {
+    return publishTransition(vehicleId, decideVehicleState({ trigger: 'refresh', stage: 'no_trip' }));
+  }
+
   const assignments = await prisma.trackingAssignment.findMany({
     where: {
       vehicleId,
@@ -428,77 +688,27 @@ const readSourceCandidate = async (
   });
   const sources = assignments
     .map(({ id, source }) => ({ ...source, assignmentId: id }))
-    .sort((left, right) => left.priority - right.priority || left.id.localeCompare(right.id)) as SourceRecord[];
-  let selected: SourceCandidate | null = null;
-  let hasSnapshot = false;
+    .sort((left, right) => left.priority - right.priority || left.id.localeCompare(right.id));
   const now = Date.now();
-
-  for (const [rank, source] of sources.entries()) {
-    const raw = await redisClient.get(`source:last_location:${source.id}`);
-    if (!raw) continue;
-    hasSnapshot = true;
-    try {
-      const observation = JSON.parse(raw) as SourceCandidate['observation'];
-      if (
-        observation.assignmentId === source.assignmentId
-        && now - observation.timestamp <= CANONICAL_SOURCE_FRESHNESS_WINDOW_MS
-        && !selected
-      ) {
-        selected = { ...source, rank, observation };
-      }
-    } catch {
-      // An invalid cached snapshot is treated as unavailable, never as live.
-    }
+  if (sources.length === 0) {
+    return publishTransition(vehicleId, decideVehicleState({ trigger: 'refresh', stage: 'no_source' }));
   }
 
-  return { selected, hasSnapshot, sourceCount: sources.length };
-};
-
-export const refreshCanonicalState = async (
-  vehicleId: string,
-): Promise<CanonicalVehicleStateV1> => {
-  const route = await routeOrUnknown(vehicleId);
-  if (!route.tripId) {
-    return publishVehicleStateTransition({
-      vehicleId,
-      serviceState: 'no_service',
-      reasonCode: 'NO_ACTIVE_TRIP',
-    });
-  }
-
-  const { selected, hasSnapshot, sourceCount } = await readSourceCandidate(vehicleId);
-  if (selected) {
-    const sourceType = asSourceType(selected.observation.sourceType) ?? asSourceType(selected.type);
-    if (!sourceType) {
-      return publishVehicleStateTransition({
-        vehicleId,
-        serviceState: 'unknown',
-        reasonCode: 'DEPENDENCY_UNAVAILABLE',
-      });
-    }
-    return publishCanonicalState({
-      vehicleId,
-      sourceId: selected.id,
-      sourceType,
-      lat: selected.observation.lat,
-      lng: selected.observation.lng,
-      speed: selected.observation.speed,
-      heading: selected.observation.bearing,
-      accuracy: selected.observation.accuracy,
-      station: selected.observation.station,
-      recordedAt: new Date(selected.observation.timestamp),
-      selection: selected.rank === 0 ? 'canonical' : 'fallback',
-    });
-  }
-
-  return publishVehicleStateTransition({
+  const selection = await selectFreshSource(sources, readRefreshSnapshot, now, false);
+  const decision = decideVehicleState({
+    trigger: 'refresh',
+    stage: 'scanned',
+    sourceCount: sources.length,
+    selection,
+  });
+  if (decision.kind === 'transition') return publishTransition(vehicleId, decision);
+  return publishCanonicalState({
     vehicleId,
-    serviceState: sourceCount === 0 ? 'no_service' : hasSnapshot ? 'stale' : 'no_service',
-    reasonCode: sourceCount === 0
-      ? 'NO_ACTIVE_SOURCE'
-      : hasSnapshot
-        ? 'ALL_SOURCES_STALE'
-        : 'SOURCE_OFFLINE',
+    sourceId: decision.sourceId,
+    sourceType: decision.sourceType,
+    ...decision.location,
+    recordedAt: decision.recordedAt,
+    selection: decision.selection,
   });
 };
 

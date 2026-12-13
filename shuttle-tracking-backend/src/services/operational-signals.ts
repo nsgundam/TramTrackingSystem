@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { TrackingSourceType } from '../types/tracking-source.js';
 
 export type OperationalEvent =
   | 'startup.outcome'
@@ -28,7 +29,6 @@ export type OperationalOutcome =
 
 export type OperationalTransport = 'http' | 'socket' | 'ttn' | 'system';
 export type OperationalDependency = 'redis' | 'postgres' | 'socket_adapter' | 'listener';
-export type OperationalSourceType = 'mobile' | 'lorawan' | 'esp32' | 'simulator';
 export type OperationalRoute =
   | '/ready'
   | '/api/ingest/http'
@@ -45,7 +45,7 @@ export interface OperationalSignal {
   sourceId?: string;
   vehicleId?: string;
   tripId?: string;
-  sourceType?: OperationalSourceType;
+  sourceType?: TrackingSourceType;
   reasonCode?: string;
   dependency?: OperationalDependency;
   operation?: string;
