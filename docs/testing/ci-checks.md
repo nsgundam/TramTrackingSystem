@@ -25,3 +25,29 @@ The checks do not start a database, Redis, or application process. The configure
 remains the disposable-stack evidence described in
 [`pipeline-smoke-tests.md`](pipeline-smoke-tests.md); vendor monitoring, alert routing, and
 production recovery require separately authorized operational evidence.
+
+## Lifecycle integration job
+
+The `lifecycle` CI job runs beside `checks` on the same triggers. It starts disposable
+`postgis/postgis:16-3.4-alpine` and `redis:alpine` service containers with test-only credentials
+(`tt_ci`), then runs `scripts/ci-lifecycle.sh`: `prisma migrate deploy`, the backend build, and the
+two database/Redis suites `tests/test_t5_operations.js` and `tests/test_t15_tracking_lifecycle.js`.
+The first failing step fails the job.
+
+To run it locally against disposable containers (choose free ports):
+
+```bash
+docker run -d --name tt-ci-db -e POSTGRES_USER=tt_ci -e POSTGRES_PASSWORD=tt_ci \
+  -e POSTGRES_DB=tt_ci -p 55432:5432 postgis/postgis:16-3.4-alpine
+docker run -d --name tt-ci-redis -p 56379:6379 redis:alpine
+npm ci --prefix shuttle-tracking-backend
+DATABASE_URL=postgres://tt_ci:tt_ci@localhost:55432/tt_ci \
+REDIS_URL=redis://localhost:56379 \
+  bash scripts/ci-lifecycle.sh
+docker rm -f -v tt-ci-db tt-ci-redis
+```
+
+The script exits non-zero with a message when `DATABASE_URL` or `REDIS_URL` is unset. Wait for the
+database to accept connections (`docker exec tt-ci-db pg_isready -U tt_ci`) before running it.
+
+Runtime: about 40 s per run (41 s and 42 s on the first two runs, PR #13, ubuntu-latest).
