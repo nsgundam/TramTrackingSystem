@@ -50,4 +50,4 @@ docker rm -f -v tt-ci-db tt-ci-redis
 The script exits non-zero with a message when `DATABASE_URL` or `REDIS_URL` is unset. Wait for the
 database to accept connections (`docker exec tt-ci-db pg_isready -U tt_ci`) before running it.
 
-Runtime: TBD: measured from the first CI run
+Runtime: about 40 s per run (41 s and 42 s on the first two runs, PR #13, ubuntu-latest).
