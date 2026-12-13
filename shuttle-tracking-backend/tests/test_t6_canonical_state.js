@@ -40,18 +40,11 @@ assert.equal(publicState.liveLocation?.lat, sample.liveLocation.lat);
 assert.equal(publicState.routeAuthority, 'vehicle_assignment');
 assert.equal(publicState.serviceState, 'live');
 
-const [serviceSource, trackingSource, serverSource, ingestSource] = await Promise.all([
-  readFile('src/services/canonical-state.service.ts', 'utf8'),
-  readFile('src/services/tracking.service.ts', 'utf8'),
+const [serverSource, ingestSource] = await Promise.all([
   readFile('src/server.ts', 'utf8'),
   readFile('src/routes/ingest.route.ts', 'utf8'),
 ]);
 
-assert.match(serviceSource, /INCR/);
-assert.match(serviceSource, /stateEpoch/);
-assert.match(serviceSource, /stateVersion/);
-assert.match(serviceSource, /sourceId: _sourceId/);
-assert.match(trackingSource, /publishCanonicalState/);
 assert.doesNotMatch(serverSource, /io\.emit\(["']location-update/);
 assert.doesNotMatch(ingestSource, /io\.emit\(["']location-update/);
 

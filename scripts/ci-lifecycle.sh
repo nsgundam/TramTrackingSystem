@@ -32,3 +32,6 @@ bounded 300 node tests/test_t5_operations.js
 
 echo "== T15 tracking lifecycle suite =="
 bounded 300 node tests/test_t15_tracking_lifecycle.js
+
+echo "== T16 vehicle state pins =="
+bounded 300 node tests/test_t16_vehicle_state_pins.js
