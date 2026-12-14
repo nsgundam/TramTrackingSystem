@@ -12,7 +12,7 @@ Business rules this feature follows now, one bullet each:
   enforced by: shuttle-tracking-backend/tests/test_t16_vehicle_state_pins.js
   enforced by: shuttle-tracking-backend/tests/test_t44_vehicle_state_gap_pins.js
   enforced by: e2e/ci-lifecycle/run.sh
-- Ingest and refresh order sources with one comparator, `compareSourcesForSelection` (priority ascending, then id in plain code-unit order, independent of the database collation), so equal-priority sources resolve to the same source on both paths. (the owner, TT-49 2026-12-14)
+- Ingest and refresh order sources with one comparator, `compareSourcesForSelection` (priority ascending, then id in plain code-unit order, independent of the database collation), so equal-priority sources resolve to the same source on both paths. (the owner, TT-49 2026-12-14, [[TT-49-source-tie-break-one-comparator]])
   enforced by: shuttle-tracking-backend/tests/test_t16_vehicle_state_pins.js
   enforced by: shuttle-tracking-backend/tests/test_t44_vehicle_state_gap_pins.js
   enforced by: shuttle-tracking-backend/tests/test_vehicle_state_decision.js
