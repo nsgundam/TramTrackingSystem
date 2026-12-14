@@ -304,11 +304,16 @@ const EQUAL_PRIORITY = [
   { key: 'A', type: 'esp32', priority: 1 },
   { key: 'a', type: 'esp32', priority: 1 },
 ];
+// Equal priority; 'TS_X' < 'sensor_y' in byte order, 'sensor_y' < 'TS_X' in localeCompare.
+const EQUAL_PRIORITY_BEYOND_CASE = [
+  { key: 'sensor_y', type: 'esp32', priority: 1 },
+  { key: 'TS_X', type: 'esp32', priority: 1 },
+];
 const L1 = loc(13.901, 100.501);
 const L2 = loc(13.902, 100.502);
 const MOVING = { speed: 5, station: 'Stop A' };
 const HITS_R27B = 3;
-const WINNER = { ingest: 'A', refresh: 'a' };
+const WINNER = 'A';
 
 try {
   await connectRedis();
@@ -491,27 +496,47 @@ try {
     ['ingest', (world) => evaluateCanonicalLocation(world.vehicleId)],
     ['refresh', (world) => refreshCanonicalState(world.vehicleId)],
   ]) {
-    await inWorld(`R28: equal priority, both fresh: ingest follows DB order, refresh follows localeCompare (divergence, see TT-45) (${path})`, EQUAL_PRIORITY, {}, async (world) => {
+    await inWorld(`R28: equal priority, both fresh: the byte-order first id wins on both paths, see TT-49 (${path})`, EQUAL_PRIORITY, {}, async (world) => {
       await putSnapshot(world.src.A, { ageMs: 10 * SEC, at: L1 });
       await putSnapshot(world.src.a, { ageMs: 10 * SEC, at: L2 });
       const state = await run(world);
-      const winner = WINNER[path];
-      const expected = liveState(world, 1, 'CANONICAL_SELECTED', world.src[winner], winner === 'A' ? L1 : L2);
+      const expected = liveState(world, 1, 'CANONICAL_SELECTED', world.src[WINNER], L1);
+      assert.deepEqual(stable(state), expected);
+      assertPublished(world, [expected]);
+      assert.equal(await versionOf(world), 1);
+    });
+
+    await inWorld(`R28: equal priority, both stale: ingest names the byte-order first source, refresh names none, see TT-49 (${path})`, EQUAL_PRIORITY, {}, async (world) => {
+      await putSnapshot(world.src.A, { ageMs: 45 * SEC, at: L1 });
+      await putSnapshot(world.src.a, { ageMs: 45 * SEC, at: L2 });
+      const state = await run(world);
+      // Refresh does not name a source in a stale state; only ingest exposes the tie-break here.
+      const expected = transitionState(world, 1, 'stale', 'ALL_SOURCES_STALE', path === 'ingest' ? { source: world.src[WINNER] } : {});
+      assert.deepEqual(stable(state), expected);
+      assertPublished(world, [expected]);
+      assert.equal(await versionOf(world), 1);
+    });
+
+    await inWorld(`R28: equal priority, byte-order first source stale, other fresh: the fresh one is the fallback on both paths, see TT-49 (${path})`, EQUAL_PRIORITY, {}, async (world) => {
+      await putSnapshot(world.src.A, { ageMs: 45 * SEC, at: L1 });
+      await putSnapshot(world.src.a, { ageMs: 10 * SEC, at: L2 });
+      const state = await run(world);
+      const expected = liveState(world, 1, 'FALLBACK_SOURCE_SELECTED', world.src.a, L2);
+      assert.deepEqual(stable(state), expected);
+      assertPublished(world, [expected]);
+      assert.equal(await versionOf(world), 1);
+    });
+
+    await inWorld(`R28: equal priority, ids differing beyond case, both fresh: byte order wins on both paths, see TT-49 (${path})`, EQUAL_PRIORITY_BEYOND_CASE, {}, async (world) => {
+      await putSnapshot(world.src.TS_X, { ageMs: 10 * SEC, at: L1 });
+      await putSnapshot(world.src.sensor_y, { ageMs: 10 * SEC, at: L2 });
+      const state = await run(world);
+      const expected = liveState(world, 1, 'CANONICAL_SELECTED', world.src.TS_X, L1);
       assert.deepEqual(stable(state), expected);
       assertPublished(world, [expected]);
       assert.equal(await versionOf(world), 1);
     });
   }
-
-  await inWorld('R28: equal priority, both stale: ingest names the DB-first source (divergence from refresh, see TT-45)', EQUAL_PRIORITY, {}, async (world) => {
-    await putSnapshot(world.src.A, { ageMs: 45 * SEC, at: L1 });
-    await putSnapshot(world.src.a, { ageMs: 45 * SEC, at: L2 });
-    const state = await evaluateCanonicalLocation(world.vehicleId);
-    const expected = transitionState(world, 1, 'stale', 'ALL_SOURCES_STALE', { source: world.src[WINNER.ingest] });
-    assert.deepEqual(stable(state), expected);
-    assertPublished(world, [expected]);
-    assert.equal(await versionOf(world), 1);
-  });
 
   await inWorld('R29: snapshot without sourceType, ingest publishes unknown', ONE_SOURCE, {}, async (world) => {
     const S = world.src.S;

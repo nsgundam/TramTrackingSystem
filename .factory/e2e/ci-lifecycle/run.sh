@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scripted harness for scripts/ci-lifecycle.sh (cases C1-C13). Bash 3.2 compatible (macOS).
+# Scripted harness for scripts/ci-lifecycle.sh (cases C1-C14). Bash 3.2 compatible (macOS).
 set -u
 
 usage() {
@@ -10,8 +10,8 @@ Usage: run.sh --out <dir> [--with-c6] [--with-c7] [--with-c11] <checkout path> [
                    C1/C2/C5 run its scripts/ci-lifecycle.sh in place (the script itself
                    builds dist/ and regenerates the prisma client, both gitignored).
                    Needs shuttle-tracking-backend/node_modules installed.
-  case...          any of C1..C13 (default: C1 C2 C3 C4 C5 C8 C9 C10 C12 C13; C6 only with --with-c6,
-                   C7 only with --with-c7, C11 only with --with-c11, or when named explicitly)
+  case...          any of C1..C14 (default: C1 C2 C3 C4 C5 C8 C9 C10 C12 C13; C6 only with --with-c6,
+                   C7 only with --with-c7, C11 only with --with-c11, C14 only when named explicitly)
   --out <dir>      result folder: <dir>/<case>/{output.txt,result.json} and <dir>/summary.txt
 
 Cases
@@ -22,10 +22,11 @@ Cases
   C5 DB unreachable          exit != 0 within 60s enforced here by background+kill        (no Docker)
   C6 ci-checks parity        scripts/ci-checks.sh exit status in <checkout> equals that in a temp worktree of origin/main
   C7 vehicle-state pins catch mutations  temp worktree of the checkout HEAD (checkout never modified); unmutated t16 suite
-                             exits 0; each of 6 mutations alone (refresh priority sort inverted; the one SOURCE_FRESHNESS_WINDOW_MS in
-                             canonical-state.service.ts, SOURCE_OFFLINE_THRESHOLD_MS, TRIP_INACTIVITY_TIMEOUT_MS changed;
-                             ingest stale source nulled; ingest DB priority order inverted) => exit != 0 and a "not ok" line.
-                             A mutation that does not apply exactly once is a harness FAIL. Targets the TT-44 module shape.
+                             exits 0; each of 6 mutations alone (priority key of compareSourcesForSelection inverted; the one
+                             SOURCE_FRESHNESS_WINDOW_MS in canonical-state.service.ts, SOURCE_OFFLINE_THRESHOLD_MS,
+                             TRIP_INACTIVITY_TIMEOUT_MS changed; ingest stale source nulled; ingest .sort(compareSourcesForSelection)
+                             inverted) => exit != 0 and a "not ok" line. Mutation g is also run against t44 (see journey note).
+                             A mutation that does not apply exactly once is a harness FAIL. Targets the TT-49 module shape.
   C8 consent unset           (Docker) ci-lifecycle.sh on a fresh loopback DB with LIFECYCLE_DISPOSABLE_DATABASE unset: exit != 0 at the
                              first suite (T5) with LIFECYCLE_DB_GUARD_REFUSED, T15/T16 never start, no T5_ rows in the DB (psql read-back)
   C9 remote host refused     (no Docker) each suite scripts/ci-lifecycle.sh runs (t5/t15/t16/t44 today), read from the checkout's
@@ -39,12 +40,17 @@ Cases
                              prisma migrate deploy (normal URL), then only test_t5_operations.js: exit 0 and the T5 pass line (guard accepts)
   C13 trailing space, consent with space (no Docker) each suite (as C9) with URL <fixture creds>@localhost:<closed port>/tt_ci + one trailing
                              space and consent 'tt_ci ' (with the space): exit != 0 within 15s, marker, consent-variable reason, no pass line, no credentials in output
-  C1 C2 C3 C7 C11 pass LIFECYCLE_DISPOSABLE_DATABASE equal to the database name in their db_url (the guard needs it).
+  C14 tie-break pins (TT-49; Docker, opt-in by naming it) temp worktree of the checkout HEAD, one fresh DB per run: unmutated
+                             tests/test_t44_vehicle_state_gap_pins.js exits 0, its pass line, no "not ok", every R28 row ok (count read from the checkout's t44 per-path R28 titles, x ingest/refresh);
+                             mutation "comparator id key uses localeCompare" => exit != 0, no pass line, "not ok" on R28 rows of ingest AND refresh
+  C1 C2 C3 C7 C11 C14 pass LIFECYCLE_DISPOSABLE_DATABASE equal to the database name in their db_url (the guard needs it).
 
 Runner wrapping (required, the harness does not lock itself):
   C1 C2 C3 C7 C8 C11 C12 start disposable containers (postgis/postgis:16-3.4-alpine, redis:alpine; free ports,
   throwaway creds, removed with docker rm -f -v in a trap):
       ~/enacex/bin/enx-lock db -- run.sh --out DIR CHECKOUT C1 C2 C3
+  C14 needs Docker too (one disposable pair, 2 builds); run it alone:
+      ~/enacex/bin/enx-lock db -- run.sh --out DIR CHECKOUT C14
   C7 needs Docker too (one disposable postgis+redis pair, a fresh database per run, 6 builds, slow); run it alone:
       ~/enacex/bin/enx-lock db -- run.sh --out DIR --with-c7 CHECKOUT C7
   C11 needs Docker too, two npm ci/builds (opt-in); run it alone:
@@ -64,7 +70,7 @@ while [ $# -gt 0 ]; do
     -h|--help) usage; exit 0 ;;
     --with-c7) WITH_C7=1; shift ;;
     --with-c11) WITH_C11=1; shift ;;
-    C[1-9]|C1[0-3]) CASES="$CASES $1"; shift ;;
+    C[1-9]|C1[0-4]) CASES="$CASES $1"; shift ;;
     *) if [ -z "$CHECKOUT" ]; then CHECKOUT="$1"; shift; else echo "unknown arg: $1" >&2; usage >&2; exit 2; fi ;;
   esac
 done
@@ -80,19 +86,20 @@ fi
 [ -d "$CHECKOUT/shuttle-tracking-backend/node_modules" ] || { echo "install backend deps first (npm ci)" >&2; exit 2; }
 
 wants() { case " $CASES " in *" $1 "*) return 0 ;; esac; return 1; }
-need_docker=0; for c in C1 C2 C3 C7 C8 C11 C12; do wants $c && need_docker=1; done
+need_docker=0; for c in C1 C2 C3 C7 C8 C11 C12 C14; do wants $c && need_docker=1; done
 wants C6 && need_docker=1
 
 RUN_ID="$$-$(date +%s)"
 DB="ttci-db-$RUN_ID"; RD="ttci-redis-$RUN_ID"
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/ttci-scratch.XXXXXX")"
-C6_WT=""; C7_WT=""; C11_WT=""
+C6_WT=""; C7_WT=""; C11_WT=""; C14_WT=""
 PGUSER_=tt_ci; PGPASS_=tt_ci_throwaway
 
 cleanup() {
   docker rm -f -v "$DB" "$RD" >/dev/null 2>&1 || true
   if [ -n "$C6_WT" ]; then git -C "$CHECKOUT" worktree remove --force "$C6_WT" >/dev/null 2>&1 || true; git -C "$CHECKOUT" worktree prune >/dev/null 2>&1 || true; fi
   if [ -n "$C7_WT" ]; then git -C "$CHECKOUT" worktree remove --force "$C7_WT" >/dev/null 2>&1 || true; git -C "$CHECKOUT" worktree prune >/dev/null 2>&1 || true; fi
+  if [ -n "$C14_WT" ]; then git -C "$CHECKOUT" worktree remove --force "$C14_WT" >/dev/null 2>&1 || true; git -C "$CHECKOUT" worktree prune >/dev/null 2>&1 || true; fi
   if [ -n "$C11_WT" ]; then git -C "$CHECKOUT" worktree remove --force "$C11_WT" >/dev/null 2>&1 || true; git -C "$CHECKOUT" worktree prune >/dev/null 2>&1 || true; fi
   rm -rf "$SCRATCH"
 }
@@ -144,14 +151,15 @@ end_case() { # name exitcode
 BASE_PASS_T5='T5 Operations/Trip transaction and race integration tests passed.'
 BASE_PASS_T15='T15 tracking identity, assignment, and lifecycle integration tests passed.'
 PASS_T16='T16 vehicle state pins passed'
+PASS_T44='T44 vehicle state gap pins passed'
 migration_count() { find "$1/shuttle-tracking-backend/prisma/migrations" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' '; }
 : > "$OUT/summary.txt"
 
 # ---- container-backed cases -------------------------------------------------
-if [ $need_docker = 1 ] && { wants C1 || wants C2 || wants C3 || wants C7 || wants C8 || wants C11 || wants C12; }; then
+if [ $need_docker = 1 ] && { wants C1 || wants C2 || wants C3 || wants C7 || wants C8 || wants C11 || wants C12 || wants C14; }; then
   if ! start_containers; then
-    for c in C1 C2 C3 C7 C8 C11 C12; do wants $c && { begin_case $c; FAILMSG="containers failed to start"; end_case $c 99; }; done
-    for c in C1 C2 C3 C7 C8 C11 C12; do CASES="$(echo " $CASES " | sed "s/ $c / /g")"; done
+    for c in C1 C2 C3 C7 C8 C11 C12 C14; do wants $c && { begin_case $c; FAILMSG="containers failed to start"; end_case $c 99; }; done
+    for c in C1 C2 C3 C7 C8 C11 C12 C14; do CASES="$(echo " $CASES " | sed "s/ $c / /g")"; done
   fi
 fi
 
@@ -167,6 +175,12 @@ if wants C1; then
   check "T15 pass line" has "$CASE_OUT" "$BASE_PASS_T15"
   if [ -f "$CHECKOUT/shuttle-tracking-backend/tests/test_t16_vehicle_state_pins.js" ]; then
     check "T16 pass line" has "$CASE_OUT" "$PASS_T16"
+    check "T16 row 'priority wins over id order' ok (ingest)" has "$CASE_OUT" "ok - table: 2 sources, priority wins over id order (ingest)"
+    check "T16 row 'priority wins over id order' ok (refresh)" has "$CASE_OUT" "ok - table: 2 sources, priority wins over id order (refresh)"
+  fi
+  if [ -f "$CHECKOUT/shuttle-tracking-backend/tests/test_t44_vehicle_state_gap_pins.js" ]; then
+    check "T44 pass line" has "$CASE_OUT" "$PASS_T44"
+    check "T44 no not-ok line" hasnot "$CASE_OUT" "not ok"
   fi
   end_case C1 $rc
 fi
@@ -300,12 +314,12 @@ if wants C7; then
     cp -cR "$CHECKOUT/shuttle-tracking-backend/node_modules" "$C7_WT/shuttle-tracking-backend/node_modules" 2>/dev/null || cp -R "$CHECKOUT/shuttle-tracking-backend/node_modules" "$C7_WT/shuttle-tracking-backend/node_modules"
     # name@@file under src/services@@old@@new  (each old text must occur exactly once)
     MUTS="control@@-@@-@@-
-a-invert-priority-sort@@canonical-state.service.ts@@left.priority - right.priority || left.id.localeCompare(right.id)@@right.priority - left.priority || right.id.localeCompare(left.id)
+a-invert-priority-key@@canonical-state.service.ts@@if (left.priority !== right.priority) return left.priority - right.priority;@@if (left.priority !== right.priority) return right.priority - left.priority;
 b-SOURCE_FRESHNESS_WINDOW_MS-60s@@canonical-state.service.ts@@export const SOURCE_FRESHNESS_WINDOW_MS = 30_000;@@export const SOURCE_FRESHNESS_WINDOW_MS = 60_000;
 d-SOURCE_OFFLINE_THRESHOLD_MS-10min@@tracking.service.ts@@export const SOURCE_OFFLINE_THRESHOLD_MS = 5 * 60_000;@@export const SOURCE_OFFLINE_THRESHOLD_MS = 10 * 60_000;
 e-TRIP_INACTIVITY_TIMEOUT_MS-30min@@trip-activity.service.ts@@export const TRIP_INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;@@export const TRIP_INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000;
 f-null-ingest-stale-source@@canonical-state.service.ts@@source: { id: top.id, type: asTrackingSourceType(top.type) }@@source: undefined
-g-invert-ingest-db-order@@tracking-assignment.service.ts@@{ source: { priority: 'asc' } },@@{ source: { priority: 'desc' } },"
+g-invert-ingest-sort@@tracking.service.ts@@    .sort(compareSourcesForSelection);@@    .sort((l, r) => compareSourcesForSelection(r, l));"
     n=0
     while IFS= read -r m; do
       [ -z "$m" ] && continue
@@ -334,6 +348,16 @@ open(p,"w").write(s.replace(old,new))
           && npx prisma migrate deploy >/dev/null 2>&1 && npm run build >/dev/null 2>&1 && node tests/test_t16_vehicle_state_pins.js ) > "$CASE_DIR/$name.txt" 2>&1; mrc=$?
       nok=$(grep -c '^not ok' "$CASE_DIR/$name.txt")
       first=$(grep -m1 '^not ok' "$CASE_DIR/$name.txt")
+      # g (ingest sort call site) is also run against t44: the same worktree/DB, the mutation still applied. Caught if either suite fails.
+      case "$name" in g-*)
+        ( cd "$C7_WT/shuttle-tracking-backend" && export DATABASE_URL="$(db_url c7_$n)" LIFECYCLE_DISPOSABLE_DATABASE=c7_$n REDIS_URL="$(redis_url)" \
+            && node tests/test_t44_vehicle_state_gap_pins.js ) > "$CASE_DIR/$name.t44.txt" 2>&1; mrc44=$?
+        nok44=$(grep -c '^not ok' "$CASE_DIR/$name.t44.txt")
+        echo "$name t16: exit=$mrc not_ok=$nok ; t44: exit=$mrc44 not_ok=$nok44 first: $(grep -m1 '^not ok' "$CASE_DIR/$name.t44.txt")" >> "$CASE_OUT"
+        [ $mrc44 -ne 0 ] && [ $mrc -eq 0 ] && mrc=$mrc44
+        nok=$((nok + nok44)); [ -z "$first" ] && first=$(grep -m1 '^not ok' "$CASE_DIR/$name.t44.txt")
+        ;;
+      esac
       if [ "$name" = control ]; then
         echo "$name exit=$mrc (want 0) not_ok=$nok" >> "$CASE_OUT"
         check "control (unmutated): exit 0" [ $mrc -eq 0 ]
@@ -343,7 +367,10 @@ open(p,"w").write(s.replace(old,new))
         echo "$name exit=$mrc (want !=0) not_ok=$nok first: ${first:-none}" >> "$CASE_OUT"
         check "$name: exit non-zero" [ $mrc -ne 0 ]
         check "$name: at least one 'not ok' line" [ "$nok" -gt 0 ]
-        check "$name: no t16 pass line" hasnot "$CASE_DIR/$name.txt" "$PASS_T16"
+        case "$name" in
+          g-*) check "$name: not both suites pass (t16 or t44 red)" sh -c '! { grep -Fq -e "$2" "$1" && grep -Fq -e "$4" "$3"; }' _ "$CASE_DIR/$name.txt" "$PASS_T16" "$CASE_DIR/$name.t44.txt" "$PASS_T44" ;;
+          *) check "$name: no t16 pass line" hasnot "$CASE_DIR/$name.txt" "$PASS_T16" ;;
+        esac
       fi
     done <<MUTEOF
 $MUTS
@@ -353,6 +380,66 @@ MUTEOF
     check "checkout source untouched (git status clean for src)" [ -z "$(git -C "$CHECKOUT" status --short -- shuttle-tracking-backend/src)" ]
   fi
   end_case C7 0
+fi
+
+# ---- C14: the tie-break rows of the T44 pins catch a comparator mutation (TT-49; Docker, named explicitly) -------
+if wants C14; then
+  begin_case C14
+  : > "$CASE_DIR/assertions.txt"
+  T44=shuttle-tracking-backend/tests/test_t44_vehicle_state_gap_pins.js
+  SVC=shuttle-tracking-backend/src/services
+  HEAD_SHA=$(git -C "$CHECKOUT" rev-parse HEAD)
+  C14_WT="$SCRATCH/c14"
+  git -C "$CHECKOUT" worktree add --detach "$C14_WT" "$HEAD_SHA" >/dev/null 2>&1 || FAILMSG="worktree add failed"
+  [ -z "$FAILMSG" ] && check "t44 suite exists at HEAD" [ -f "$C14_WT/$T44" ]
+  if [ -z "$FAILMSG" ]; then
+    cp -cR "$CHECKOUT/shuttle-tracking-backend/node_modules" "$C14_WT/shuttle-tracking-backend/node_modules" 2>/dev/null || cp -R "$CHECKOUT/shuttle-tracking-backend/node_modules" "$C14_WT/shuttle-tracking-backend/node_modules"
+    # per-path R28 rows = test titles in the checkout's t44 that carry the (${path}) suffix; the loop there runs each for ingest and refresh
+    R28_PER_PATH=$(grep -c 'inWorld(`R28:.*(${path})`' "$C14_WT/$T44")
+    CMP_OLD='  if (left.id < right.id) return -1;'
+    CMP_NEW='  if (left.id.localeCompare(right.id) !== 0) return left.id.localeCompare(right.id);'
+    F14="$C14_WT/$SVC/canonical-state.service.ts"
+    for run in control mutated; do
+      git -C "$C14_WT" checkout -q -- shuttle-tracking-backend/src
+      if [ $run = mutated ]; then
+        python3 -I -c '
+import sys
+p,old,new=sys.argv[1:4]
+s=open(p).read()
+if s.count(old)!=1: sys.exit(3)
+open(p,"w").write(s.replace(old,new))
+' "$F14" "$CMP_OLD" "$CMP_NEW"
+        arc=$?
+        check "mutated: comparator id key mutation applied exactly once" [ $arc -eq 0 ]
+        [ $arc -ne 0 ] && { echo "mutated MUTATION NOT APPLIED" >> "$CASE_OUT"; continue; }
+        git -C "$C14_WT" diff -- "$SVC/canonical-state.service.ts" > "$CASE_DIR/mutated.diff"
+        check "mutated: the file changed" [ -s "$CASE_DIR/mutated.diff" ]
+      fi
+      new_db c14_$run
+      ( cd "$C14_WT/shuttle-tracking-backend" && export DATABASE_URL="$(db_url c14_$run)" LIFECYCLE_DISPOSABLE_DATABASE=c14_$run REDIS_URL="$(redis_url)" \
+          && npx prisma migrate deploy >/dev/null 2>&1 && npm run build >/dev/null 2>&1 && node tests/test_t44_vehicle_state_gap_pins.js ) > "$CASE_DIR/$run.txt" 2>&1; rc=$?
+      r28ok=$(grep -c '^ok - R28' "$CASE_DIR/$run.txt"); r28no=$(grep -c '^not ok - R28' "$CASE_DIR/$run.txt")
+      { echo "$run exit=$rc r28_ok=$r28ok r28_not_ok=$r28no"; grep -E '^(not )?ok - R28' "$CASE_DIR/$run.txt" | sed 's/^/  /'; } >> "$CASE_OUT"
+      if [ $run = control ]; then
+        check "control: exit 0" [ $rc -eq 0 ]
+        check "control: t44 pass line" has "$CASE_DIR/$run.txt" "$PASS_T44"
+        check "control: no not-ok line" [ "$(grep -c '^not ok' "$CASE_DIR/$run.txt")" -eq 0 ]
+        check "R28 rows per path read from the checkout's t44 ($R28_PER_PATH, floor 1)" [ "$R28_PER_PATH" -ge 1 ]
+        check "control: all $((R28_PER_PATH * 2)) R28 rows ok ($R28_PER_PATH x ingest, refresh)" [ "$r28ok" -eq $((R28_PER_PATH * 2)) ]
+        check "control: R28 ingest rows ok ($R28_PER_PATH)" [ "$(grep -c '^ok - R28.*(ingest)' "$CASE_DIR/$run.txt")" -eq "$R28_PER_PATH" ]
+        check "control: R28 refresh rows ok ($R28_PER_PATH)" [ "$(grep -c '^ok - R28.*(refresh)' "$CASE_DIR/$run.txt")" -eq "$R28_PER_PATH" ]
+      else
+        check "mutated: exit non-zero" [ $rc -ne 0 ]
+        check "mutated: no t44 pass line" hasnot "$CASE_DIR/$run.txt" "$PASS_T44"
+        check "mutated: not ok on an R28 ingest row" grep -Eq '^not ok - R28.*\(ingest\)' "$CASE_DIR/$run.txt"
+        check "mutated: not ok on an R28 refresh row" grep -Eq '^not ok - R28.*\(refresh\)' "$CASE_DIR/$run.txt"
+      fi
+    done
+    git -C "$C14_WT" checkout -q -- shuttle-tracking-backend/src
+    EXTRA=",\"head_sha\":\"$HEAD_SHA\""
+    check "checkout source untouched (git status clean for src)" [ -z "$(git -C "$CHECKOUT" status --short -- shuttle-tracking-backend/src)" ]
+  fi
+  end_case C14 0
 fi
 
 # ---- C11: TT-44 U0 gap pins pass on base ddc7472 and on the head (opt-in, Docker) --------
