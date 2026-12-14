@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import pg from 'pg';
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const backendUrl = new URL('..', import.meta.url);
 const backendRoot = fileURLToPath(backendUrl);
@@ -68,6 +68,18 @@ const refusedCases = [
   ['invalid percent-encoding in the database name', {
     databaseUrl: `postgres://${USER}:${PASSWORD}@localhost:5432/qa%ZZ`,
   }],
+  ['slash in the database path', {
+    databaseUrl: `postgres://${USER}:${PASSWORD}@localhost:5432/qa/trips`,
+    consent: 'qa/trips',
+  }],
+  ['non-postgres scheme', {
+    databaseUrl: `http://${USER}:${PASSWORD}@localhost:5432/tt_ci`,
+    consent: 'tt_ci',
+  }],
+  ['empty authority with host query parameter', {
+    databaseUrl: 'postgres:///tt_ci?host=localhost',
+    consent: 'tt_ci',
+  }],
   ['malformed URL', {
     databaseUrl: `${USER}:${PASSWORD}@@not a url`,
     consent: 'tt_ci',
@@ -82,6 +94,10 @@ for (const suite of SUITES) {
     assert.notEqual(result.status, 0, `${label}: must exit non-zero`);
     assert.ok(result.output.includes(MARKER), `${label}: must name the guard`);
     assert.ok(!result.output.includes('dependency.redis_failed'), `${label}: must not reach Redis`);
+    assert.ok(
+      !/RuntimeConfigurationError|Invalid runtime configuration/.test(result.output),
+      `${label}: must not print a raw runtime configuration error`,
+    );
     assert.ok(!/URIError/.test(result.output), `${label}: must refuse with the guard, not a raw parse error`);
     assert.ok(!/connect/i.test(result.output), `${label}: must not log a connection attempt`);
     assert.ok(!result.output.includes(USER), `${label}: must not leak the URL username`);
@@ -115,6 +131,78 @@ for (const [name, options] of refusedCases) {
   );
 }
 
+const loopbackUrl = `postgres://${USER}:${PASSWORD}@localhost:5432/tt_ci`;
+const guardEnv = (extra) => ({ DATABASE_URL: loopbackUrl, LIFECYCLE_DISPOSABLE_DATABASE: 'tt_ci', ...extra });
+const refusalFor = (env) => {
+  try {
+    assertDisposableDatabase(env);
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+};
+
+assert.doesNotThrow(
+  () => assertDisposableDatabase(guardEnv({
+    NODE_ENV: 'test',
+    REDIS_URL: 'redis://redis:6379',
+    FRONTEND_URL: 'https://tram-tracking.rsu.ac.th',
+    TRUST_PROXY: '10.20.30.40/32',
+    PORT: '3001',
+  })),
+  'a loopback URL with otherwise valid runtime variables must be allowed',
+);
+
+// Runtime refuses a loopback database in production, so the repo's valid production fixture
+// (tests/test_t9_runtime_config.js) pointed at a loopback DB must be refused for DATABASE_URL only.
+const productionFixture = {
+  NODE_ENV: 'production',
+  REDIS_URL: 'redis://redis:6379',
+  REDIS_PASSWORD: 'redis-passphrase-123456789',
+  JWT_SECRET: 'jwt-secret-1234567890-abcdefghijklmnopqrstuvwxyz',
+  TTN_WEBHOOK_SECRET: 'ttn-secret-0987654321-abcdefghijklmnopqrstuvwxyz',
+  FRONTEND_URL: 'https://tram-tracking.rsu.ac.th',
+  TRUST_PROXY: '10.20.30.40/32,2001:db8::40/128',
+  PORT: '3001',
+};
+const fieldRefusals = [
+  ['production environment with a loopback database', productionFixture, 'DATABASE_URL'],
+  ['unrelated invalid PORT', { PORT: 'auto' }, 'PORT'],
+  ['invalid NODE_ENV', { NODE_ENV: 'staging' }, 'NODE_ENV'],
+];
+for (const [name, extra, field] of fieldRefusals) {
+  const error = refusalFor(guardEnv(extra));
+  assert.ok(error?.message.includes(MARKER), `guard must refuse: ${name}`);
+  assert.ok(error.message.includes(`runtime rejects ${field}.`), `${name}: reason must name ${field}`);
+  assert.ok(!error.message.includes(USER) && !error.message.includes(PASSWORD), `${name}: reason must not leak credentials`);
+  assert.ok(!/RuntimeConfigurationError|Invalid runtime configuration/.test(error.message), `${name}: no raw runtime error`);
+}
+
+// A copy of the guard one directory deeper resolves ../../dist to tests/dist, which does not exist.
+const unbuiltDir = pathToFileURL(`${mkdtempSync(fileURLToPath(new URL('./helpers/unbuilt-copy-', import.meta.url)))}/`);
+try {
+  copyFileSync(new URL('./helpers/disposable-database.js', import.meta.url), new URL('disposable-database.js', unbuiltDir));
+  const { assertDisposableDatabase: assertUnbuilt } = await import(new URL('disposable-database.js', unbuiltDir));
+  const unbuiltRefusals = [
+    ['remote host', `postgres://${USER}:${PASSWORD}@prod-db.example.invalid:5432/tt_ci`, 'tt_ci', /loopback/],
+    ['consent naming a different database', `postgres://${USER}:${PASSWORD}@localhost:5432/tt_ci`, 'tt_ci_other', /LIFECYCLE_DISPOSABLE_DATABASE/],
+    ['loopback URL with matching consent (fail closed)', `postgres://${USER}:${PASSWORD}@localhost:5432/tt_ci`, 'tt_ci', /runtime module could not be loaded/],
+  ];
+  for (const [name, databaseUrl, consent, reason] of unbuiltRefusals) {
+    assert.throws(
+      () => assertUnbuilt({ DATABASE_URL: databaseUrl, LIFECYCLE_DISPOSABLE_DATABASE: consent }),
+      (error) => error instanceof Error
+        && error.message.includes(MARKER)
+        && reason.test(error.message)
+        && !error.message.includes(USER)
+        && !error.message.includes(PASSWORD),
+      `without a build the guard must still refuse with its reason: ${name}`,
+    );
+  }
+} finally {
+  rmSync(unbuiltDir, { recursive: true, force: true });
+}
+
 const { parseRuntimeConfig } = await import('../dist/config/runtime.js');
 
 const LOOPBACK_ORACLE_V4 = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
@@ -135,6 +223,7 @@ function runtimeOracleAccepts(env) {
   }
 }
 
+// `prisma migrate deploy` in scripts/ci-lifecycle.sh runs before and outside this guard, so the guard protects only the suites.
 const base = `postgres://${USER}:${PASSWORD}@localhost:5432/tt_ci`;
 const differentialCases = [
   ['plain localhost', base, 'tt_ci'],
@@ -145,6 +234,9 @@ const differentialCases = [
   ['trailing tab', `${base}\t`, 'tt_ci'],
   ['host query override', `${base}?host=postgres.example.invalid`, 'tt_ci'],
   ['percent-encoded database name', `postgres://${USER}:${PASSWORD}@localhost:5432/qa%2Ftrips`, 'qa/trips'],
+  ['slash in the database path', `postgres://${USER}:${PASSWORD}@localhost:5432/qa/trips`, 'qa/trips'],
+  ['non-postgres scheme', `http://${USER}:${PASSWORD}@localhost:5432/tt_ci`, 'tt_ci'],
+  ['empty authority with host query parameter', 'postgres:///tt_ci?host=localhost', 'tt_ci'],
   ['bracketed IPv6 loopback', `postgres://${USER}:${PASSWORD}@[::1]:5432/tt_ci`, 'tt_ci'],
   ['loopback 127.255.0.3', `postgres://${USER}:${PASSWORD}@127.255.0.3:5432/tt_ci`, 'tt_ci'],
   ['remote host with matching consent', `postgres://${USER}:${PASSWORD}@prod-db.example.invalid:5432/tt_ci`, 'tt_ci'],
@@ -168,7 +260,7 @@ for (const [name, databaseUrl, consent] of differentialCases) {
 assert.throws(
   () => assertDisposableDatabase({
     DATABASE_URL: '   ',
-    LIFECYCLE_DISPOSABLE_DATABASE: 'tt_ci',
+    LIFECYCLE_DISPOSABLE_DATABASE: 'shuttle_tracking',
     NODE_ENV: 'test',
   }),
   (error) => error instanceof Error && error.message.includes(MARKER),
@@ -176,7 +268,7 @@ assert.throws(
 );
 
 assert.throws(
-  () => assertDisposableDatabase({ LIFECYCLE_DISPOSABLE_DATABASE: 'tt_ci' }),
+  () => assertDisposableDatabase({ LIFECYCLE_DISPOSABLE_DATABASE: 'shuttle_tracking' }),
   (error) => error instanceof Error && error.message.includes(MARKER),
   'guard must refuse a missing DATABASE_URL',
 );
