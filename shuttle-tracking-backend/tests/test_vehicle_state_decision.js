@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  compareSourcesForSelection,
   decideVehicleState,
   selectFreshSource,
 } from '../dist/services/canonical-state.service.js';
@@ -221,6 +222,22 @@ t('select: a snapshot whose arithmetic throws counts as present and the scan con
   const result = await selectFreshSource([src('a'), src('b')], read, T0, false);
   assert.deepEqual(reads, ['a', 'b']);
   assert.equal(result.selected.id, 'b');
+});
+
+t('source order: priority ascending, then id in byte order', () => {
+  const src = (id, priority) => ({ id, priority });
+  const ids = (list) => list.map((s) => s.id);
+  assert.deepEqual(
+    ids([src('b', 2), src('a', 2), src('z', 1), src('y', 1)].sort(compareSourcesForSelection)),
+    ['y', 'z', 'a', 'b'],
+  );
+  for (const [first, second] of [['A', 'a'], ['TS_X', 'sensor_y'], ['esp32-01', 'esp32_01'], ['esp32-1', 'esp32_01']]) {
+    assert.ok(compareSourcesForSelection(src(first, 1), src(second, 1)) < 0, `${first} before ${second}`);
+    assert.ok(compareSourcesForSelection(src(second, 1), src(first, 1)) > 0, `${second} after ${first}`);
+    assert.deepEqual(ids([src(second, 1), src(first, 1)].sort(compareSourcesForSelection)), [first, second]);
+  }
+  assert.equal(compareSourcesForSelection(src('A', 1), src('A', 1)), 0);
+  assert.deepEqual(ids([src('A', 2), src('B', 1)].sort(compareSourcesForSelection)), ['B', 'A']);
 });
 
 let failed = 0;

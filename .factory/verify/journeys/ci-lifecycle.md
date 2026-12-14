@@ -1,6 +1,6 @@
 # Journey: CI lifecycle job (scripts/ci-lifecycle.sh)
 
-Harness: `e2e/ci-lifecycle/run.sh <checkout> [C1..C13]` (bash, macOS 3.2 compatible). Cases are decided by exit codes
+Harness: `e2e/ci-lifecycle/run.sh <checkout> [C1..C14]` (bash, macOS 3.2 compatible). Cases are decided by exit codes
 and grep assertions; each writes `<out>/<case>/{output.txt,assertions.txt,result.json}` plus `<out>/summary.txt`.
 Overall exit is non-zero if any case fails.
 
@@ -14,11 +14,11 @@ OUT=<scratch>/ci-lifecycle-run
 
 - C1 C2 C3 start throwaway `postgis/postgis:16-3.4-alpine` + `redis:alpine` on free localhost ports (creds `tt_ci` /
   `tt_ci_throwaway`), one fresh database per case, removed with `docker rm -f -v` in a trap.
-- C7 uses the same container helper, one fresh database per run; its per-mutation output and diff are in `<out>/C7/<name>.{txt,diff}`.
+- C7 and C14 use the same container helper, one fresh database per run; its per-mutation output and diff are in `<out>/C7/<name>.{txt,diff}`.
 - C4 C5 need no Docker. C5 is bounded by the harness (background + kill at 60s) because this Mac has no timeout.
 - C6 runs `scripts/ci-checks.sh` in the checkout and in a temp worktree of `origin/main` (node_modules cloned in; no
   fetch, uses the local `origin/main`). Needs `rg`, docker CLI. Heavy: run under `enx-lock heavy`, separately.
-- C1 also requires the T16 pass line when the checkout has tests/test_t16_vehicle_state_pins.js; C2 also checks no `*T16_*` Redis keys remain.
+- C1 also requires the T16 pass line and its two `table: 2 sources, priority wins over id order` rows (ingest, refresh) when the checkout has tests/test_t16_vehicle_state_pins.js, and the T44 pass line with no `not ok` when it has the T44 file (TT-49 TC5/TC6 regression); C2 also checks no `*T16_*` Redis keys remain.
 - Prereq: `shuttle-tracking-backend/node_modules` installed in the checkout.
 
 ## What proves what
@@ -34,12 +34,15 @@ OUT=<scratch>/ci-lifecycle-run
 | C8 | (Docker) consent unset on a fresh loopback DB: exit != 0 at the T5 suite, `LIFECYCLE_DB_GUARD_REFUSED`, T15/T16 never start, psql read-back finds 0 `T5_` rows in routes/vehicles/tracking_sources |
 | C9 | (no Docker) each suite run directly with `*.example.invalid` host + matching consent: exit != 0 within 15 s (harness-bounded), marker, no `dependency.redis_failed`, no pass line |
 | C10 | (no Docker) consent `tt_ci_other`, URL db `tt_ci`: each suite refused with the consent-variable reason, no pass line |
-| C7 | temp worktree of HEAD (checkout untouched), TT-44 module shape: unmutated t16 suite exit 0 + pass line; each of 6 mutations alone (refresh priority sort inverted, the one SOURCE_FRESHNESS_WINDOW_MS in canonical-state 60s, SOURCE_OFFLINE 10 min, TRIP_INACTIVITY 30 min, ingest stale source nulled, ingest DB priority order desc) exit != 0, a `not ok` line, no pass line; a mutation whose old text is not found exactly once FAILS the case. Docker, 7 builds: run alone with `enx-lock db -- run.sh --out DIR --with-c7 <checkout> C7` (opt-in). Only valid on a head that has the TT-44 module (old text moved) |
+| C7 | temp worktree of HEAD (checkout untouched), TT-49 module shape: unmutated t16 suite exit 0 + pass line; each of 6 mutations alone (a: priority key of `compareSourcesForSelection` inverted in canonical-state.service.ts; b: the one SOURCE_FRESHNESS_WINDOW_MS 60s; d: SOURCE_OFFLINE 10 min; e: TRIP_INACTIVITY 30 min; f: ingest stale source nulled; g: ingest `.sort(compareSourcesForSelection)` in tracking.service.ts inverted) exit != 0, a `not ok` line, no pass line; a mutation whose old text is not found exactly once FAILS the case. g is also run against t44 (`g-*.t44.txt`) and counts as caught when either suite is red; measured on 0120764 both are red (t16 4 `not ok`, t44 3: the R28 ingest rows), so t16 alone catches g. Docker, 7 builds: run alone with `enx-lock db -- run.sh --out DIR --with-c7 <checkout> C7` (opt-in). Only valid on a head that has `compareSourcesForSelection` (a, g patterns moved with TT-49) |
+| C14 | (Docker, only when named) TT-49 tie-break pins: temp worktree of HEAD, one fresh DB per run, unmutated `test_t44_vehicle_state_gap_pins.js` exit 0, T44 pass line, no `not ok`, every R28 row ok (count derived from the checkout's t44 per-path R28 titles, floor 1; at a3bcbcb 4 rows x ingest/refresh = 8: both fresh, both stale, byte-order first stale other fresh, ids differing beyond case = TC1-TC4). Mutation "comparator id key uses localeCompare" (`if (left.id < right.id) return -1;` replaced, applied exactly once): exit != 0, no pass line, `not ok` on R28 rows of both ingest and refresh (measured at c601634 with 3 rows: 5 of 6 not ok; the refresh both-stale row stays ok because refresh names no source). Run alone: `enx-lock db -- run.sh --out DIR <checkout> C14` |
 | C11 | (Docker, opt-in `--with-c11`) TT-44 U0 gap pins: `tests/test_t44_vehicle_state_gap_pins.js` passes on a base worktree fixed at ddc7472 (own npm ci, prisma generate, migrate deploy, build; the file is copied from the checkout) and on the checkout, each on its own DB; t16 unchanged vs merge-base with origin/main. Run alone: `enx-lock db -- run.sh --out DIR --with-c11 <checkout> C11` |
 | C12 | (Docker) fresh loopback DB, DATABASE_URL = normal URL + one trailing space, consent = db name without the space: `prisma migrate deploy` with the normal URL, then only test_t5_operations.js: exit 0, T5 pass line, no `LIFECYCLE_DB_GUARD_REFUSED` (guard trims the URL like runtime config) |
 | C13 | (no Docker) each suite (as C9) with URL `<fixture creds>@localhost:<closed port>/tt_ci ` (trailing space) and consent `tt_ci ` (with the space): exit != 0 within 15 s, marker, consent-variable reason, no connection error text (refused before any DB/Redis connect), no pass line, no credentials in output |
 
 ## Gotchas
+
+- TT-49 TC4 (equal priority, one source fresh, one stale: the fresh one wins on both paths) is the t44 R28 row "byte-order first source stale, other fresh", run for ingest and refresh; C1 and C14 prove it.
 
 - The suites t5/t15/t16 refuse unless DATABASE_URL host is loopback AND `LIFECYCLE_DISPOSABLE_DATABASE` equals the DB name. C1/C2/C3/C7 pass it equal to their db_url database; C8 unsets it. The guard runs before any `dist/` import, so C9/C10 need no build and no containers.
 - `summary.txt` in `--out` is rewritten by each run.sh invocation; copy it between runs sharing one folder.

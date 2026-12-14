@@ -19,6 +19,7 @@ import {
 } from './trip-activity.service.js';
 import {
   SOURCE_FRESHNESS_WINDOW_MS,
+  compareSourcesForSelection,
   decideVehicleState,
   publishCanonicalState,
   publishTransition,
@@ -391,7 +392,8 @@ export const evaluateCanonicalLocation = async (
   const assignments = await findActiveAssignmentsForVehicle(vehicleId);
   const sources = assignments
     .filter((assignment) => assignment.source.status === 'active')
-    .map((assignment) => ({ ...assignment.source, assignmentId: assignment.id }));
+    .map((assignment) => ({ ...assignment.source, assignmentId: assignment.id }))
+    .sort(compareSourcesForSelection);
 
   const [top] = sources;
   if (!top) {

@@ -58,10 +58,6 @@ export const findActiveAssignmentsForVehicle = async (
     source: { status: 'active' },
   },
   include: activeAssignmentInclude,
-  orderBy: [
-    { source: { priority: 'asc' } },
-    { trackingSourceId: 'asc' },
-  ],
 });
 
 export const assignTrackingSourceInTransaction = async (

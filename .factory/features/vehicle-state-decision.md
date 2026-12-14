@@ -12,8 +12,9 @@ Business rules this feature follows now, one bullet each:
   enforced by: shuttle-tracking-backend/tests/test_t16_vehicle_state_pins.js
   enforced by: shuttle-tracking-backend/tests/test_t44_vehicle_state_gap_pins.js
   enforced by: e2e/ci-lifecycle/run.sh
-- Ingest and refresh still order sources differently (DB ORDER BY priority, id vs JS priority then localeCompare), pinned per path; changing it is TT-49. (the owner, [[TT-44-vehicle-state-decision-module]])
+- Ingest and refresh order sources with one comparator, `compareSourcesForSelection` (priority ascending, then id in plain code-unit order, independent of the database collation), so equal-priority sources resolve to the same source on both paths. (the owner, TT-49 2026-12-14)
   enforced by: shuttle-tracking-backend/tests/test_t16_vehicle_state_pins.js
   enforced by: shuttle-tracking-backend/tests/test_t44_vehicle_state_gap_pins.js
+  enforced by: shuttle-tracking-backend/tests/test_vehicle_state_decision.js
 
 Related: what each state looks like when sources go silent in [[vehicle-public-state-sources-silent]].

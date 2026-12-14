@@ -405,6 +405,15 @@ export interface SourceSelection<O> {
   sawSnapshot: boolean;
 }
 
+export const compareSourcesForSelection = (
+  left: { id: string; priority: number },
+  right: { id: string; priority: number },
+): number => {
+  if (left.priority !== right.priority) return left.priority - right.priority;
+  if (left.id < right.id) return -1;
+  return left.id > right.id ? 1 : 0;
+};
+
 export const selectFreshSource = async <O extends SnapshotFields>(
   ordered: RankedSource[],
   read: (id: string) => Promise<SnapshotRead<O>>,
@@ -688,7 +697,7 @@ export const refreshCanonicalState = async (
   });
   const sources = assignments
     .map(({ id, source }) => ({ ...source, assignmentId: id }))
-    .sort((left, right) => left.priority - right.priority || left.id.localeCompare(right.id));
+    .sort(compareSourcesForSelection);
   const now = Date.now();
   if (sources.length === 0) {
     return publishTransition(vehicleId, decideVehicleState({ trigger: 'refresh', stage: 'no_source' }));
