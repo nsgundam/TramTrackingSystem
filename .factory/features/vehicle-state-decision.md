@@ -3,7 +3,7 @@ title: Vehicle-state decision lives in one module
 answers: Where is a vehicle's public state (serviceState, reasonCode, selected source, last-known location) decided, and what must a change keep?
 tags: [vehicle-state, canonical-state, decideVehicleState, selectFreshSource, freshness, SOURCE_FRESHNESS_WINDOW_MS, source-type, tie-break, ingest, refresh, sweep]
 repo: TramTrackingSystem
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 Business rules this feature follows now, one bullet each:
 - Every vehicle public-state decision (serviceState, reasonCode, selected source, last-known location) is made by decideVehicleState plus selectFreshSource in shuttle-tracking-backend/src/services/canonical-state.service.ts. The freshness window is the one constant SOURCE_FRESHNESS_WINDOW_MS (30 s). Source types come only from src/types/tracking-source.ts. (the owner, TT-44 design approval 2026-12-13, [[TT-44-vehicle-state-decision-module]])
@@ -12,7 +12,7 @@ Business rules this feature follows now, one bullet each:
   enforced by: shuttle-tracking-backend/tests/test_t16_vehicle_state_pins.js
   enforced by: shuttle-tracking-backend/tests/test_t44_vehicle_state_gap_pins.js
   enforced by: e2e/ci-lifecycle/run.sh
-- Ingest and refresh still order sources differently (DB ORDER BY priority, id vs JS priority then localeCompare), pinned per path; changing it is TT-45. (the owner, [[TT-44-vehicle-state-decision-module]])
+- Ingest and refresh still order sources differently (DB ORDER BY priority, id vs JS priority then localeCompare), pinned per path; changing it is TT-49. (the owner, [[TT-44-vehicle-state-decision-module]])
   enforced by: shuttle-tracking-backend/tests/test_t16_vehicle_state_pins.js
   enforced by: shuttle-tracking-backend/tests/test_t44_vehicle_state_gap_pins.js
 
