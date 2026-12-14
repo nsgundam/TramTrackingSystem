@@ -205,31 +205,8 @@ TramTrackingSystem/
 
 ## AI Agent Workflow
 
-AI is used as an engineering team under a human engineering owner. The owner frames the problem,
-acceptance criteria, design trade-offs, and merge/release decision; agents investigate, implement
-approved work, test, and review.
-
-```text
-Problem → Analyze → Requirement + Acceptance Criteria → Design → Plan
-        → Implement → Test → AI Review → Human Review → Commit / PR → CI/CD → Learn
-```
-
-Use the smallest useful role shape: a SWE agent for analysis/design, a coding agent for approved
-implementation, a reviewer for independent findings, and a specialist only when the risk calls for
-one. Specialists are a toolbox, not a mandatory pipeline.
-
-- [Agent guide](AGENTS.md)
-- [Engineering workflow](docs/engineering-workflow.md)
-- [Active documentation map](docs/README.md)
-
-Requirements and acceptance criteria may live in the conversation, issue, or pull request; do not
-create a task document just to start ordinary work. Git history, PRs, tests, and CI are the primary
-working record. Keep docs for stable product, architecture, deployment, runbook, and decision
-knowledge.
-
-Agents may discover problems, but discovery does not authorize implementation. Historical audit,
-roadmap, task, and agent-workflow material is retained for provenance in
-[`docs/archive/old-ai-workflow/`](docs/archive/old-ai-workflow/); it is not an active backlog.
+Agents and the owner work as described in [AGENTS.md](AGENTS.md) (the EnaceX ticket flow).
+See also the [active documentation map](docs/README.md).
 
 ## Contributing
 
