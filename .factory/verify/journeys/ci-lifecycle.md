@@ -44,7 +44,7 @@ OUT=<scratch>/ci-lifecycle-run
 
 - TT-49 TC4 (equal priority, one source fresh, one stale: the fresh one wins on both paths) is the t44 R28 row "byte-order first source stale, other fresh", run for ingest and refresh; C1 and C14 prove it.
 
-- The suites t5/t15/t16 refuse unless DATABASE_URL host is loopback AND `LIFECYCLE_DISPOSABLE_DATABASE` equals the DB name. C1/C2/C3/C7 pass it equal to their db_url database; C8 unsets it. The guard runs before any `dist/` import, so C9/C10 need no build and no containers.
+- The suites t5/t15/t16/t44 refuse unless DATABASE_URL host is loopback AND `LIFECYCLE_DISPOSABLE_DATABASE` equals the DB name. C1/C2/C3/C7 pass it equal to their db_url database; C8 unsets it. The guard's host and consent checks run before any `dist/` import, so C9/C10/C13 need no build and no containers; only an input that passes them loads dist/config/runtime.js (TT-50), and without a build that input is refused with "runtime module could not be loaded".
 - `summary.txt` in `--out` is rewritten by each run.sh invocation; copy it between runs sharing one folder.
 - C1/C2/C5 run the script in place: it writes `dist/` and regenerates the prisma client (both gitignored).
 - Locally `bounded()` in the script is a no-op (no timeout binary), so a hang is only caught by the harness in C5.

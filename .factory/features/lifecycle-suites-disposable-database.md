@@ -20,5 +20,7 @@ Rules this feature follows now, one bullet each.
   enforced by: e2e/ci-lifecycle/run.sh
 - The guard test takes its suite list from scripts/ci-lifecycle.sh (every `node tests/<file>.js`, any spacing). A suite CI runs that does not refuse a non-disposable DB fails backend `npm run check`, and an empty or broken list fails closed. (the user, TT-45 retro item 1; [[TT-48-guard-suites-from-ci-script]], PR #22)
   enforced by: shuttle-tracking-backend/tests/test_lifecycle_disposable_db_guard.js
+- The guard also refuses any env that runtime parseRuntimeConfig rejects (DATABASE_URL forms runtime refuses included), naming the rejected field (never its value). After the pg host/consent checks it loads dist/config/runtime.js lazily; when it cannot load it, the guard refuses and names why. A blank or missing DATABASE_URL is refused even with consent shuttle_tracking (the runtime dev fallback name). (the user, TT-50 D1; [[TT-50-guard-refuses-runtime-rejected-urls]], PR #26)
+  enforced by: shuttle-tracking-backend/tests/test_lifecycle_disposable_db_guard.js
 
 To run locally: point DATABASE_URL at a throwaway local DB and set LIFECYCLE_DISPOSABLE_DATABASE=<that db name>. CI's lifecycle job sets tt_ci. How the guard parses the URL: [[safety-guard-uses-consumer-parser]].

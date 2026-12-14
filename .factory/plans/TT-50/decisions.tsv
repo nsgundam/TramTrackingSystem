@@ -11,3 +11,5 @@ ts	by	phase	decision	why	evidence	result
 2026-12-14 11:45	pm	V2	No P0/P1 left -> V2 PASS by PM call; 3 P2s (fixture race, reduced env refuses a valid NODE_ENV=production config and misattributes NODE_ENV, require(esm)-disabled shows 'not built') listed as follow-ups unless the user asks for one more round	verify.md: P2 never starts a fix round		
 2026-12-14 12:16	pm	V2	V2 round-2 re-check on claude:opus	codex:gpt-6.2-sol out of credits until 14:46 (usage limit); verify.md step 2 lineup next seat	enx-run log	
 2026-12-14 12:19	pm	V2	V2 PASS at 91e4da0 (claude:opus): all 3 P2s fixed with repros rerun on Node 22.23.2; one P3 (killed run leaves untracked unbuilt-copy-* dir) -> PR Follow-ups	verify.md: P3 never starts a fix round; enx-ci --check 91e4da0 PASS 23/0/0	verdicts/V2-91e4da0a.md	
+2026-12-14 12:35	pm	PR	verdicts carried to 0c651bd	same tree under shuttle-tracking-backend as 91e4da0 (git diff empty); only .factory/plans/TT-50 and main's TT-47 retro files differ		
+2026-12-14 12:35	user	PR	go TT-50 push-and-pr	relayed by secretary 2026-12-14		
