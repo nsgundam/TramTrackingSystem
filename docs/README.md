@@ -5,8 +5,7 @@ temporary work; this directory holds knowledge that should remain useful after t
 
 ## Start here
 
-1. [Engineering workflow](engineering-workflow.md) — how the owner and AI agents move from a
-   problem to a reviewed change.
+1. [Agent guide](../AGENTS.md) — how agents and the owner work here.
 2. [Domain](domain.md) — users, product boundaries, data meanings, and current capabilities.
 3. [Architecture](architecture.md) — components, data flow, security boundaries, and invariants.
 4. [Deployment](deployment.md) and [runbook](runbook.md) — local/release expectations and the

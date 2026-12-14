@@ -1,0 +1,9 @@
+# V1 steps for enx-ci, one per line: name | needs (none, heavy, db, browser) | command
+# Fill from commands you ran in the checkout and saw pass (install, typecheck, lint, unit tests, build).
+deps | none | [ -d shuttle-tracking-backend/node_modules ] && [ -d shuttle-tracking-web/node_modules ] || { echo "missing deps: run npm ci --prefix shuttle-tracking-backend && npm ci --prefix shuttle-tracking-web"; exit 1; }
+backend-check | heavy | npm --prefix shuttle-tracking-backend run check
+frontend-lint | heavy | npm --prefix shuttle-tracking-web run lint
+frontend-typecheck | heavy | cd shuttle-tracking-web && npx tsc --noEmit
+logging-check-test | none | bash scripts/test-unsafe-logging-check.sh
+frontend-unit | heavy | cd shuttle-tracking-web && set -o pipefail && { npm run test:simulator-tooling && npm run test:t8 && npm run test:t9 && npm run test:history-filters; } 2>&1 | tee /dev/stderr | awk '/^ℹ pass /{p+=$3} /^ℹ fail /{f+=$3} END{printf "Tests  %d passed, %d failed (%d)\n", p, f, p+f; exit f>0}'
+knowledge | none | ~/enacex/bin/enx-kb --root .factory lint
