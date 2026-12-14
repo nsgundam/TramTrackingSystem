@@ -11,7 +11,7 @@ Avoid: take host and database from `new pg.Client({ connectionString }).host/.da
 
 Whitespace trimming (runtime trims, guard did not): closed by TT-46. The guard trims like runtime, and a differential test now feeds the same env to the guard and to dist parseRuntimeConfig + pg and fails on any disagreement. (supersedes 2026-12-13 open gap, [[TT-46-disposable-db-guard-agrees-with-runtime]])
 
-When the consumer rejects an input (runtime throws "DATABASE_URL (malformed)"), it never connects, so a guard that accepts it is safe. A differential oracle should treat "consumer rejects" as no target, not as "must refuse", or it reports harmless disagreements as blocking (TT-46 V2 P0, re-rated P2).
+When the consumer rejects an input (runtime throws "DATABASE_URL (malformed)"), the guard refuses it too (the user, TT-50): it then does not depend on the consumer's own rejection, and the differential keeps one exact-equality rule. A guard that must work without a build runs its own pg checks first and loads the consumer's validator last, lazily, refusing when it cannot load. (supersedes the TT-46 "accepting is safe" note, [[TT-50-guard-refuses-runtime-rejected-urls]])
 
 From [[TRA-1-lifecycle-disposable-db-guard]] (V2 verdicts V2-9bccbb92 and V2-6dfe00b). Cases `?host=postgres.example.invalid`, `?host=/cloudsql/...`, `127.0.0.999`, `qa%2Ftrips`, `qa%ZZ`.
 
