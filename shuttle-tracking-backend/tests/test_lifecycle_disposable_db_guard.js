@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import pg from 'pg';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const backendRoot = fileURLToPath(new URL('..', import.meta.url));
+const backendUrl = new URL('..', import.meta.url);
+const backendRoot = fileURLToPath(backendUrl);
 const MARKER = 'LIFECYCLE_DB_GUARD_REFUSED';
-const SUITES = [
-  'tests/test_t5_operations.js',
-  'tests/test_t15_tracking_lifecycle.js',
-  'tests/test_t16_vehicle_state_pins.js',
-  'tests/test_t44_vehicle_state_gap_pins.js',
-];
+const CI_SCRIPT = '../scripts/ci-lifecycle.sh';
+const SUITES = [...new Set(
+  [...readFileSync(new URL(CI_SCRIPT, backendUrl), 'utf8')
+    .matchAll(/\bnode\s+(tests\/[\w.-]+\.js)\b/g)].map((match) => match[1]),
+)];
+assert.ok(SUITES.length > 0, `no "node tests/<file>.js" suite found in ${CI_SCRIPT}`);
+for (const suite of SUITES) {
+  assert.ok(existsSync(new URL(suite, backendUrl)), `${CI_SCRIPT} runs ${suite}, which does not exist`);
+}
+console.log(`lifecycle suites from ${CI_SCRIPT}: ${SUITES.join(', ')}`);
 const USER = 'guardfixtureuser';
 const PASSWORD = 'guardfixturesecret';
 
