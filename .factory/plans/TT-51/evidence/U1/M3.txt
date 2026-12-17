@@ -1,0 +1,2 @@
+# M3: build block (banner and 'npm run build') deleted from ci-lifecycle.sh (not committed)
+AssertionError [ERR_ASSERTION]: the backend must be built (calls: node tests/helpers/assert-disposable-database.js | npx prisma migrate deploy | node tests/test_t5_operations.js | node tests/test_t15_tracking_lifecycle.js | node tests/test_t16_vehicle_state_pins.js | node tests/test_t44_vehicle_state_gap_pins.js)

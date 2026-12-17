@@ -1,0 +1,3 @@
+# M1: guard block deleted from ci-lifecycle.sh (not committed); test must fail
+AssertionError [ERR_ASSERTION]: ci-lifecycle.sh, remote host with matching consent: prisma migrate deploy must never run (calls: npm run build | npx prisma migrate deploy | node tests/test_t5_operations.js | node tests/test_t15_tracking_lifecycle.js | node tests/test_t16_vehicle_state_pins.js | node tests/test_t44_vehicle_state_gap_pins.js)
+exit=

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import pg from 'pg';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const backendUrl = new URL('..', import.meta.url);
@@ -103,6 +105,103 @@ for (const suite of SUITES) {
     assert.ok(!result.output.includes(USER), `${label}: must not leak the URL username`);
     assert.ok(!result.output.includes(PASSWORD), `${label}: must not leak the URL password`);
   }
+}
+
+
+// scripts/ci-lifecycle.sh itself, with npx, npm and the suites stubbed so that only the guard really runs
+// (dist/ is the one the surrounding build produced; the npm stub does not rebuild it).
+const stubDir = mkdtempSync(join(tmpdir(), 'ci-lifecycle-stubs-'));
+const stubLog = join(stubDir, 'calls.log');
+const stubFiles = {
+  npx: '#!/bin/sh\necho "npx $*" >> "$STUB_LOG"\nexit 0\n',
+  npm: '#!/bin/sh\necho "npm $*" >> "$STUB_LOG"\nexit 0\n',
+  node: `#!/bin/sh\necho "node $*" >> "$STUB_LOG"\ncase "$1" in tests/test_*) exit 0;; esac\nexec "${process.execPath}" "$@"\n`,
+};
+for (const [name, body] of Object.entries(stubFiles)) {
+  writeFileSync(join(stubDir, name), body);
+  chmodSync(join(stubDir, name), 0o755);
+}
+
+const emptyDotenv = join(stubDir, 'empty.env');
+writeFileSync(emptyDotenv, '');
+const productionDotenv = join(stubDir, 'production.env');
+writeFileSync(productionDotenv, [
+  'NODE_ENV=production',
+  'REDIS_PASSWORD=redis-passphrase-123456789',
+  'FRONTEND_URL=https://tram-tracking.rsu.ac.th',
+  'JWT_SECRET=jwt-secret-1234567890-abcdefghijklmnopqrstuvwxyz',
+  'TTN_WEBHOOK_SECRET=ttn-secret-0987654321-abcdefghijklmnopqrstuvwxyz',
+  'TRUST_PROXY=10.20.30.40/32',
+  'PORT=3001',
+  '',
+].join('\n'));
+
+function runLifecycle({ databaseUrl, consent, dotenvPath = emptyDotenv }) {
+  writeFileSync(stubLog, '');
+  const env = {
+    PATH: `${stubDir}:${dirname(process.execPath)}:/usr/bin:/bin`,
+    STUB_LOG: stubLog,
+    DOTENV_CONFIG_PATH: dotenvPath,
+    DATABASE_URL: databaseUrl,
+    REDIS_URL: 'redis://redis.example.invalid:6379',
+  };
+  if (consent !== undefined) env.LIFECYCLE_DISPOSABLE_DATABASE = consent;
+  const result = spawnSync('bash', [fileURLToPath(new URL(CI_SCRIPT, backendUrl))], {
+    env,
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  const calls = readFileSync(stubLog, 'utf8').split('\n').filter(Boolean);
+  return { ...result, output: `${result.stdout}${result.stderr}`, calls };
+}
+
+try {
+  const migrateCalls = (calls) => calls.filter((call) => call === 'npx prisma migrate deploy');
+  const lifecycleRefusals = [
+    ['remote host with matching consent', {
+      databaseUrl: `postgres://${USER}:${PASSWORD}@prod-db.example.invalid:5432/tt_ci`,
+      consent: 'tt_ci',
+    }],
+    ['loopback host without consent', {
+      databaseUrl: `postgres://${USER}:${PASSWORD}@127.0.0.1:5432/tt_ci`,
+    }],
+    ['loopback host with consent, runtime rejects it once the dotenv file is loaded', {
+      databaseUrl: `postgres://${USER}:${PASSWORD}@127.0.0.1:5432/tt_ci`,
+      consent: 'tt_ci',
+      dotenvPath: productionDotenv,
+    }],
+  ];
+  for (const [name, options] of lifecycleRefusals) {
+    const result = runLifecycle(options);
+    const label = `ci-lifecycle.sh, ${name}`;
+    assert.equal(result.error, undefined, `${label}: script must exit by itself`);
+    assert.equal(migrateCalls(result.calls).length, 0, `${label}: prisma migrate deploy must never run (calls: ${result.calls.join(' | ')})`);
+    assert.notEqual(result.status, 0, `${label}: must exit non-zero`);
+    assert.ok(result.output.includes(MARKER), `${label}: must name the guard`);
+    assert.ok(!result.calls.some((call) => call.startsWith('node tests/test_')), `${label}: no suite may start`);
+    assert.ok(!result.output.includes(USER) && !result.output.includes(PASSWORD), `${label}: must not leak credentials`);
+  }
+
+  const accepted = runLifecycle({
+    databaseUrl: `postgres://${USER}:${PASSWORD}@127.0.0.1:5432/tt_ci`,
+    consent: 'tt_ci',
+  });
+  assert.equal(accepted.status, 0, `ci-lifecycle.sh with a disposable database must succeed: ${accepted.output}`);
+  assert.equal(migrateCalls(accepted.calls).length, 1, `prisma migrate deploy must run exactly once (calls: ${accepted.calls.join(' | ')})`);
+  const trace = `calls: ${accepted.calls.join(' | ')}`;
+  const buildIndex = accepted.calls.indexOf('npm run build');
+  const migrateIndex = accepted.calls.indexOf('npx prisma migrate deploy');
+  const guardIndex = accepted.calls.findIndex((call) => call.startsWith('node ') && !call.startsWith('node tests/test_'));
+  const suiteIndexes = SUITES.map((suite) => accepted.calls.indexOf(`node ${suite}`));
+  assert.ok(buildIndex >= 0, `the backend must be built (${trace})`);
+  assert.ok(guardIndex >= 0, `the guard must run (${trace})`);
+  assert.ok(migrateIndex >= 0, `prisma migrate deploy must run (${trace})`);
+  assert.ok(suiteIndexes.every((index) => index >= 0), `every lifecycle suite must run (${trace})`);
+  assert.ok(buildIndex < guardIndex, `the build must run before the guard (${trace})`);
+  assert.ok(guardIndex < migrateIndex, `the guard must run before prisma migrate deploy (${trace})`);
+  assert.ok(suiteIndexes.every((index) => migrateIndex < index), `prisma migrate deploy must run before every suite (${trace})`);
+} finally {
+  rmSync(stubDir, { recursive: true, force: true });
 }
 
 const { assertDisposableDatabase } = await import('./helpers/disposable-database.js');
@@ -223,7 +322,7 @@ function runtimeOracleAccepts(env) {
   }
 }
 
-// `prisma migrate deploy` in scripts/ci-lifecycle.sh runs before and outside this guard, so the guard protects only the suites.
+// scripts/ci-lifecycle.sh runs the guard through tests/helpers/assert-disposable-database.js before `prisma migrate deploy`, so migrate sees the same URL decision as the suites.
 const base = `postgres://${USER}:${PASSWORD}@localhost:5432/tt_ci`;
 const differentialCases = [
   ['plain localhost', base, 'tt_ci'],

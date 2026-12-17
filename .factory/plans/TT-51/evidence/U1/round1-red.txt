@@ -1,0 +1,2 @@
+# round1-red: new dotenv case on test-only commit 2cef029, guard CLI unchanged
+AssertionError [ERR_ASSERTION]: ci-lifecycle.sh, loopback host with consent, runtime rejects it once the dotenv file is loaded: prisma migrate deploy must never run (calls: npm run build | node tests/helpers/assert-disposable-database.js | npx prisma migrate deploy | node tests/test_t5_operations.js | node tests/test_t15_tracking_lifecycle.js | node tests/test_t16_vehicle_state_pins.js | node tests/test_t44_vehicle_state_gap_pins.js)

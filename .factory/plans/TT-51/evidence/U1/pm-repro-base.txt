@@ -1,0 +1,8 @@
+# PM repro on base 8f41b5c: npx/npm/node stubbed on PATH (stub logs each call), DATABASE_URL non-loopback, consent unset
+rc=0
+npx prisma migrate deploy
+npm run build
+node tests/test_t5_operations.js
+node tests/test_t15_tracking_lifecycle.js
+node tests/test_t16_vehicle_state_pins.js
+node tests/test_t44_vehicle_state_gap_pins.js

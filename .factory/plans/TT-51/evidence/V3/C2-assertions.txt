@@ -1,0 +1,13 @@
+  ok: first run exit 0
+  ok: second run exit 0
+  ok: second run: no pending migrations
+  ok: second run: no migration applied
+  ok: second run: T5 pass line
+  ok: second run: T15 pass line
+  ok: table routes empty after suites (cleanup)
+  ok: table vehicles empty after suites (cleanup)
+  ok: table trips empty after suites (cleanup)
+  ok: table tracking_sources empty after suites (cleanup)
+  ok: table tracking_assignments empty after suites (cleanup)
+  ok: table gps_tracks empty after suites (cleanup)
+  ok: no leftover T16 redis keys

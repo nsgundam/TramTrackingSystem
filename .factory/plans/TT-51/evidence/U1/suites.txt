@@ -1,0 +1,5 @@
+# suites: derived suite list on head ci-lifecycle.sh, guard test regex vs harness run.sh:525 sed (both must be t5 t15 t16 t44)
+guard test:
+lifecycle suites from ../scripts/ci-lifecycle.sh: tests/test_t5_operations.js, tests/test_t15_tracking_lifecycle.js, tests/test_t16_vehicle_state_pins.js, tests/test_t44_vehicle_state_gap_pins.js
+harness sed:
+test_t5_operations.js test_t15_tracking_lifecycle.js test_t16_vehicle_state_pins.js test_t44_vehicle_state_gap_pins.js 

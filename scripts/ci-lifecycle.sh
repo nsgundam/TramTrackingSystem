@@ -21,11 +21,14 @@ bounded() {
 
 cd "$backend"
 
-echo "== Apply migrations =="
-bounded 120 npx prisma migrate deploy
-
 echo "== Build backend =="
 npm run build
+
+echo "== Check disposable database =="
+node tests/helpers/assert-disposable-database.js
+
+echo "== Apply migrations =="
+bounded 120 npx prisma migrate deploy
 
 echo "== T5 operations suite =="
 bounded 300 node tests/test_t5_operations.js

@@ -1,0 +1,4 @@
+  ok: migrate deploy (normal URL) exit 0
+  ok: T5 exit code 0
+  ok: T5 pass line
+  ok: guard did not refuse
