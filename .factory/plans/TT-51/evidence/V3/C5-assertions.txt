@@ -1,0 +1,6 @@
+harness-enforced bound: 60s; elapsed 5s; killed=0 (this Mac has no timeout/gtimeout)
+  ok: not killed at the 60s bound (no hang)
+  ok: exit code non-zero
+  ok: no suite pass line
+  ok: reached the migrate phase
+  ok: error output present (P1001 or connection error)

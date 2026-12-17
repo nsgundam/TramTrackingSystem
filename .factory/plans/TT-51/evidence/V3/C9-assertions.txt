@@ -1,0 +1,25 @@
+  ok: suite list read from scripts/ci-lifecycle.sh: test_t5_operations.js test_t15_tracking_lifecycle.js test_t16_vehicle_state_pins.js test_t44_vehicle_state_gap_pins.js 
+  ok: test_t5_operations.js: not killed by the 15s bound
+  ok: test_t5_operations.js: exit non-zero
+  ok: test_t5_operations.js: finished within 15s
+  ok: test_t5_operations.js: LIFECYCLE_DB_GUARD_REFUSED printed
+  ok: test_t5_operations.js: no dependency.redis_failed
+  ok: test_t5_operations.js: no pass line
+  ok: test_t15_tracking_lifecycle.js: not killed by the 15s bound
+  ok: test_t15_tracking_lifecycle.js: exit non-zero
+  ok: test_t15_tracking_lifecycle.js: finished within 15s
+  ok: test_t15_tracking_lifecycle.js: LIFECYCLE_DB_GUARD_REFUSED printed
+  ok: test_t15_tracking_lifecycle.js: no dependency.redis_failed
+  ok: test_t15_tracking_lifecycle.js: no pass line
+  ok: test_t16_vehicle_state_pins.js: not killed by the 15s bound
+  ok: test_t16_vehicle_state_pins.js: exit non-zero
+  ok: test_t16_vehicle_state_pins.js: finished within 15s
+  ok: test_t16_vehicle_state_pins.js: LIFECYCLE_DB_GUARD_REFUSED printed
+  ok: test_t16_vehicle_state_pins.js: no dependency.redis_failed
+  ok: test_t16_vehicle_state_pins.js: no pass line
+  ok: test_t44_vehicle_state_gap_pins.js: not killed by the 15s bound
+  ok: test_t44_vehicle_state_gap_pins.js: exit non-zero
+  ok: test_t44_vehicle_state_gap_pins.js: finished within 15s
+  ok: test_t44_vehicle_state_gap_pins.js: LIFECYCLE_DB_GUARD_REFUSED printed
+  ok: test_t44_vehicle_state_gap_pins.js: no dependency.redis_failed
+  ok: test_t44_vehicle_state_gap_pins.js: no pass line

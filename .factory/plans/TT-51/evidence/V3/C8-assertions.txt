@@ -1,0 +1,9 @@
+  ok: exit code non-zero
+  ok: guard marker LIFECYCLE_DB_GUARD_REFUSED printed
+  ok: refused before migrate: no migrations step
+  ok: refused before the suites: T5 never started
+  ok: refused before the suites: T15 never started
+  ok: refused before the suites: T16 never started
+  ok: refused before the suites: T44 never started
+  ok: no suite pass line
+  ok: psql read-back: _prisma_migrations does not exist (migrate never ran)

@@ -1,0 +1,5 @@
+# PM repro of V2 P0 at 85d950a: same env, DOTENV_CONFIG_PATH -> fixture with NODE_ENV=production
+CLI:
+cli rc=0
+with dotenv/config first (as the suites do):
+LIFECYCLE_DB_GUARD_REFUSED: runtime rejects DATABASE_URL

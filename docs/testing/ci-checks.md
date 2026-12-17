@@ -30,8 +30,11 @@ production recovery require separately authorized operational evidence.
 
 The `lifecycle` CI job runs beside `checks` on the same triggers. It starts disposable
 `postgis/postgis:16-3.4-alpine` and `redis:alpine` service containers with test-only credentials
-(`tt_ci`), then runs `scripts/ci-lifecycle.sh`: `prisma migrate deploy`, the backend build, and the
-two database/Redis suites `tests/test_t5_operations.js` and `tests/test_t15_tracking_lifecycle.js`.
+(`tt_ci`), then runs `scripts/ci-lifecycle.sh`: the backend build, the disposable-database guard
+(`tests/helpers/assert-disposable-database.js`, which refuses a non-loopback database or one not
+named in `LIFECYCLE_DISPOSABLE_DATABASE`), `prisma migrate deploy`, and the four database/Redis
+suites `tests/test_t5_operations.js`, `tests/test_t15_tracking_lifecycle.js`,
+`tests/test_t16_vehicle_state_pins.js` and `tests/test_t44_vehicle_state_gap_pins.js`.
 The first failing step fails the job.
 
 To run it locally against disposable containers (choose free ports):
@@ -43,6 +46,7 @@ docker run -d --name tt-ci-redis -p 56379:6379 redis:alpine
 npm ci --prefix shuttle-tracking-backend
 DATABASE_URL=postgres://tt_ci:tt_ci@localhost:55432/tt_ci \
 REDIS_URL=redis://localhost:56379 \
+LIFECYCLE_DISPOSABLE_DATABASE=tt_ci \
   bash scripts/ci-lifecycle.sh
 docker rm -f -v tt-ci-db tt-ci-redis
 ```

@@ -1,0 +1,5 @@
+  ok: exit code non-zero
+  ok: message names DATABASE_URL
+  ok: message says required
+  ok: no suite pass line
+  ok: migrations not attempted
