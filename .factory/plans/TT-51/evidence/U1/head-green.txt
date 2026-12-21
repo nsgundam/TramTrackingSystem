@@ -1,0 +1,4 @@
+# head-green: guard test on f8b900f
+lifecycle suites from ../scripts/ci-lifecycle.sh: tests/test_t5_operations.js, tests/test_t15_tracking_lifecycle.js, tests/test_t16_vehicle_state_pins.js, tests/test_t44_vehicle_state_gap_pins.js
+lifecycle disposable database guard tests passed
+exit=0

@@ -1,0 +1,2 @@
+# M4: migrate moved after all suites (not committed)
+AssertionError [ERR_ASSERTION]: prisma migrate deploy must run before every suite (calls: npm run build | node tests/helpers/assert-disposable-database.js | node tests/test_t5_operations.js | node tests/test_t15_tracking_lifecycle.js | node tests/test_t16_vehicle_state_pins.js | node tests/test_t44_vehicle_state_gap_pins.js | npx prisma migrate deploy)

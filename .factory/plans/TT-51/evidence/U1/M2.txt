@@ -1,0 +1,3 @@
+# M2: guard block moved below migrate (not committed); test must fail
+AssertionError [ERR_ASSERTION]: ci-lifecycle.sh, remote host with matching consent: prisma migrate deploy must never run (calls: npm run build | npx prisma migrate deploy | node tests/helpers/assert-disposable-database.js)
+exit=

@@ -1,0 +1,12 @@
+# enx-ci on committed head 2560f89 (evidence-only commit on top of the code head f8b900f)
+enx-ci: 8 steps on 2560f89d (fix/tt-51-guard-migrate-deploy) from /Users/ns/TramTrackingSystem-wt/tt-51/.factory/ci.txt
+  PASS         deps              0s
+  PASS         backend-check    14s
+  PASS         frontend-lint     5s
+  PASS         frontend-typecheck    3s
+  PASS         logging-check-test    0s  tests 8 passed, 0 failed, 0 skipped
+  PASS         frontend-unit     2s  tests 15 passed, 0 failed, 0 skipped
+  PASS         knowledge         0s
+  PASS         testguard         0s
+enx-ci: PASS in 25s; tests 23 passed, 0 failed, 0 skipped
+enx-ci: summary /Users/ns/TramTrackingSystem/.git/pstack-ci/2560f89d/summary.md

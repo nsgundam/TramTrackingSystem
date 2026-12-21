@@ -1,0 +1,10 @@
+  ok: exit code 0
+  ok: prisma found 12 migrations
+  ok: applied 12 migrations
+  ok: T5 pass line
+  ok: T15 pass line
+  ok: T16 pass line
+  ok: T16 row 'priority wins over id order' ok (ingest)
+  ok: T16 row 'priority wins over id order' ok (refresh)
+  ok: T44 pass line
+  ok: T44 no not-ok line

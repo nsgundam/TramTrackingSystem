@@ -27,8 +27,8 @@ Cases
                              TRIP_INACTIVITY_TIMEOUT_MS changed; ingest stale source nulled; ingest .sort(compareSourcesForSelection)
                              inverted) => exit != 0 and a "not ok" line. Mutation g is also run against t44 (see journey note).
                              A mutation that does not apply exactly once is a harness FAIL. Targets the TT-49 module shape.
-  C8 consent unset           (Docker) ci-lifecycle.sh on a fresh loopback DB with LIFECYCLE_DISPOSABLE_DATABASE unset: exit != 0 at the
-                             first suite (T5) with LIFECYCLE_DB_GUARD_REFUSED, T15/T16 never start, no T5_ rows in the DB (psql read-back)
+  C8 consent unset           (Docker) ci-lifecycle.sh on a fresh loopback DB with LIFECYCLE_DISPOSABLE_DATABASE unset: exit != 0 before
+                             migrate with LIFECYCLE_DB_GUARD_REFUSED, no suite starts, no _prisma_migrations table in the DB (psql read-back)
   C9 remote host refused     (no Docker) each suite scripts/ci-lifecycle.sh runs (t5/t15/t16/t44 today), read from the checkout's
                              script so a suite added to CI is covered too, run directly with DATABASE_URL host *.example.invalid and a matching
                              consent: exit != 0 within 15s, marker present, no dependency.redis_failed, no pass line
@@ -255,7 +255,7 @@ if wants C5; then
   begin_case C5
   : > "$CASE_DIR/assertions.txt"
   CLOSED=$(free_port)
-  ( cd "$CHECKOUT" && DATABASE_URL="postgres://$PGUSER_:$PGPASS_@localhost:$CLOSED/tt_ci" REDIS_URL="redis://localhost:$CLOSED" exec bash scripts/ci-lifecycle.sh ) > "$CASE_OUT" 2>&1 &
+  ( cd "$CHECKOUT" && DATABASE_URL="postgres://$PGUSER_:$PGPASS_@localhost:$CLOSED/tt_ci" REDIS_URL="redis://localhost:$CLOSED" LIFECYCLE_DISPOSABLE_DATABASE=tt_ci exec bash scripts/ci-lifecycle.sh ) > "$CASE_OUT" 2>&1 &
   pid=$!; killed=0; s=$(now)
   while kill -0 $pid 2>/dev/null; do
     if [ $(( $(now) - s )) -ge 60 ]; then
@@ -270,6 +270,7 @@ if wants C5; then
   check "not killed at the 60s bound (no hang)" [ $killed -eq 0 ]
   check "exit code non-zero" [ $rc -ne 0 ]
   check "no suite pass line" hasnot "$CASE_OUT" " passed."
+  check "reached the migrate phase" has "$CASE_OUT" "== Apply migrations =="
   check "error output present (P1001 or connection error)" grep -Eq 'P1001|ECONNREFUSED|Can.t reach' "$CASE_OUT"
   end_case C5 $rc
 fi
@@ -483,15 +484,16 @@ if wants C8; then
   : > "$CASE_DIR/assertions.txt"
   ( cd "$CHECKOUT" && env -u LIFECYCLE_DISPOSABLE_DATABASE DATABASE_URL="$(db_url c8)" REDIS_URL="$(redis_url)" bash scripts/ci-lifecycle.sh ) > "$CASE_OUT" 2>&1; rc=$?
   check "exit code non-zero" [ $rc -ne 0 ]
-  check "migrations ran (DB is the fresh loopback one)" has "$CASE_OUT" "== Apply migrations =="
-  check "T5 suite started" has "$CASE_OUT" "== T5 operations suite =="
   check "guard marker LIFECYCLE_DB_GUARD_REFUSED printed" has "$CASE_OUT" "LIFECYCLE_DB_GUARD_REFUSED"
-  check "stopped at the first suite: T15 never started" hasnot "$CASE_OUT" "== T15 tracking lifecycle suite =="
-  check "stopped at the first suite: T16 never started" hasnot "$CASE_OUT" "== T16 vehicle state pins =="
+  check "refused before migrate: no migrations step" hasnot "$CASE_OUT" "== Apply migrations =="
+  check "refused before the suites: T5 never started" hasnot "$CASE_OUT" "== T5 operations suite =="
+  check "refused before the suites: T15 never started" hasnot "$CASE_OUT" "== T15 tracking lifecycle suite =="
+  check "refused before the suites: T16 never started" hasnot "$CASE_OUT" "== T16 vehicle state pins =="
+  check "refused before the suites: T44 never started" hasnot "$CASE_OUT" "== T44 vehicle state gap pins =="
   check "no suite pass line" hasnot "$CASE_OUT" " passed"
-  r=$(docker exec "$DB" psql -U $PGUSER_ -h 127.0.0.1 -d c8 -Atc "select (select count(*) from routes where id like 'T5\_%')+(select count(*) from vehicles where id like 'T5\_%')+(select count(*) from tracking_sources where id like 'T5\_%')" 2>&1)
-  echo "psql read-back T5_ rows (routes+vehicles+tracking_sources) in c8: $r" >> "$CASE_OUT"
-  check "psql read-back: zero T5_ rows" [ "$r" = "0" ]
+  r=$(docker exec "$DB" psql -U $PGUSER_ -h 127.0.0.1 -d c8 -Atc "select to_regclass('public._prisma_migrations') is null" 2>&1)
+  echo "psql read-back _prisma_migrations absent in c8 (t = table does not exist): $r" >> "$CASE_OUT"
+  check "psql read-back: _prisma_migrations does not exist (migrate never ran)" [ "$r" = "t" ]
   end_case C8 $rc
 fi
 
